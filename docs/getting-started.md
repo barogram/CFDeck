@@ -10,7 +10,7 @@ On Android 17 and later, use **Settings → Android local network** if a private
 
 ## Choose an installer
 
-Use the [project Releases page](https://github.com/bevelic/CFDeck/releases). Choose the current release and compare the installer with its SHA256SUMS file.
+Use the [project Releases page](https://github.com/barogram/CFDeck/releases). Choose the current release and compare the installer with its SHA256SUMS file.
 
 | Device | Expected file | Installation and first check |
 |---|---|---|

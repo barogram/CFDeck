@@ -2,7 +2,7 @@
 
 # CFDeck
 
-[![许可证：MIT](https://img.shields.io/badge/license-MIT-555)](LICENSE) [![CI](https://github.com/bevelic/CFDeck/actions/workflows/ci.yml/badge.svg)](https://github.com/bevelic/CFDeck/actions/workflows/ci.yml)
+[![许可证：MIT](https://img.shields.io/badge/license-MIT-555)](LICENSE) [![CI](https://github.com/barogram/CFDeck/actions/workflows/ci.yml/badge.svg)](https://github.com/barogram/CFDeck/actions/workflows/ci.yml)
 
 [官网](https://cfdeck.bevelic.dev/) · [English](README.md) · [安装与上手](docs/getting-started.md) · [Token 权限](docs/token-permissions.md) · [开发指南](docs/development.md)
 

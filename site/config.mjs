@@ -2,7 +2,7 @@
 export default {
   name: 'CFDeck',
   url: 'https://cfdeck.bevelic.dev',
-  repository: 'bevelic/CFDeck',
+  repository: 'barogram/CFDeck',
   defaultLocale: 'zh-CN',
   release: {
     version: null, // null 从根目录 package.json 读取；也可以填写 "1.0.0"。

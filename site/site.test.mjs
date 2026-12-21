@@ -10,12 +10,12 @@ const locales = { 'zh-CN': '', en: 'en/' }
 const version = '2.3.4'
 const zh = JSON.parse(await readFile(new URL('./content/zh-CN.json', import.meta.url), 'utf8'))
 const en = JSON.parse(await readFile(new URL('./content/en.json', import.meta.url), 'utf8'))
-const render = (status, locale, content) => renderPage({ config: { ...config, repository: 'bevelic/CFDeck', url: 'https://cfdeck.bevelic.dev', release: { status } }, content, locale, locales, version })
+const render = (status, locale, content) => renderPage({ config: { ...config, repository: 'barogram/CFDeck', url: 'https://cfdeck.bevelic.dev', release: { status } }, content, locale, locales, version })
 
 test('preview advertises the configured version without promising downloadable installers', () => {
   const html = render('preview', 'zh-CN', zh)
   assert.match(html, /v2\.3\.4/)
-  assert.match(html, /github\.com\/bevelic\/CFDeck\/releases"/)
+  assert.match(html, /github\.com\/barogram\/CFDeck\/releases"/)
   assert.doesNotMatch(html, /\/releases\/download\//)
   assert.match(html, /src="\.\/assets\/[^"]+\.webp"/)
   assert.match(html, /href="\.\/en\/" lang="en"/)
