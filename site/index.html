@@ -1,0 +1,221 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <meta name="color-scheme" content="light dark" />
+    <meta
+      name="description"
+      content="CFDeck 是 Apple 原生的 Cloudflare 常用服务聚合应用，在 iPhone 与 iPad 上管理网络、存储、计算和 AI。"
+    />
+    <meta name="theme-color" content="#f7f8fc" />
+    <title>CFDeck · Cloudflare，随手管理</title>
+    <link rel="icon" type="image/png" href="icon.png" />
+    <link rel="stylesheet" href="styles.css" />
+    <script defer src="site.js"></script>
+  </head>
+  <body>
+    <a class="skip" href="#main" data-i18n="skip">跳转到正文</a>
+    <header class="header">
+      <nav class="nav wrap" aria-label="主导航" data-label="nav">
+        <a class="brand" href="#"
+          ><img src="icon.png" alt="" width="36" height="36" /><span>CFDeck</span></a
+        >
+        <div class="nav-links">
+          <a href="#features" data-i18n="navFeatures">功能</a
+          ><a href="#download" data-i18n="navDownload">获取应用</a>
+        </div>
+        <div class="nav-actions">
+          <button id="language" type="button" lang="en" aria-label="Switch to English">EN</button
+          ><a class="github" data-link="repository" href="https://github.com/barogram/CFDeck"
+            >GitHub <span aria-hidden="true">↗</span></a
+          >
+        </div>
+      </nav>
+    </header>
+    <main id="main">
+      <section class="hero wrap" aria-labelledby="headline">
+        <div class="hero-copy">
+          <p class="eyebrow">
+            <span class="status-dot"></span><span data-i18n="eyebrow">为 iPhone 与 iPad 原生打造</span>
+          </p>
+          <h1 id="headline">
+            <span data-i18n="headline1">Cloudflare 的日常</span
+            ><span class="gradient" data-i18n="headline2">在这里，顺手完成</span>
+          </h1>
+          <p class="lead" data-i18n="lead">
+            从 DNS 和 Tunnel，到 R2、Workers 与
+            AI。把常用服务收进一个原生应用，随时查看状态，处理手边的事。
+          </p>
+          <div class="hero-actions">
+            <a
+              class="button primary"
+              data-link="download"
+              href="https://github.com/barogram/CFDeck/releases/download/v0.0.1/CFDeck-0.0.1-unsigned.ipa"
+              ><span data-i18n="downloadIPA">下载 IPA</span><span aria-hidden="true">↓</span></a
+            ><a
+              class="button secondary"
+              data-link="repository"
+              href="https://github.com/barogram/CFDeck"
+              ><span data-i18n="viewSource">查看源码</span><span aria-hidden="true">↗</span></a
+            >
+          </div>
+          <p class="release-line">
+            <span data-version>v0.0.1</span><span aria-hidden="true">·</span
+            ><span data-i18n="requirement">iOS / iPadOS 26+</span>
+          </p>
+          <p class="signing-note" data-i18n="signingShort">IPA 未签名，安装前需使用自己的证书签名</p>
+        </div>
+        <div class="product-scene" aria-label="功能布局示意，非真实产品截图" data-label="illustration">
+          <div class="orbit orbit-one"></div>
+          <div class="orbit orbit-two"></div>
+          <div class="glass-window">
+            <div class="window-bar">
+              <span class="window-mark"
+                ><img src="icon.png" alt="" width="22" height="22" /> CFDeck</span
+              ><span class="window-tag" data-i18n="illustrationTag">布局示意</span>
+            </div>
+            <div class="window-body">
+              <div class="mini-sidebar" aria-hidden="true">
+                <span class="sidebar-dot active"></span><span class="sidebar-dot"></span
+                ><span class="sidebar-dot"></span><span class="sidebar-dot"></span>
+              </div>
+              <div class="preview-content">
+                <p class="mini-eyebrow" data-i18n="workspace">工作区</p>
+                <h2 data-i18n="yourCloud">你的 Cloudflare</h2>
+                <div class="preview-grid">
+                  <div class="preview-card amber">
+                    <span class="card-symbol" aria-hidden="true">◎</span><span>DNS</span>
+                    <div class="lines"><i></i><i></i><i></i></div>
+                  </div>
+                  <div class="preview-card violet">
+                    <span class="card-symbol" aria-hidden="true">⇄</span><span>Tunnel</span>
+                    <div class="route-line"><i></i><b></b><i></i></div>
+                  </div>
+                  <div class="preview-card blue">
+                    <span class="card-symbol" aria-hidden="true">▱</span><span>R2 Storage</span>
+                    <div class="storage-line"><i></i></div>
+                  </div>
+                  <div class="preview-card mint">
+                    <span class="card-symbol" aria-hidden="true">✳</span><span>Workers & AI</span>
+                    <div class="spark-bars"><i></i><i></i><i></i><i></i><i></i><i></i></div>
+                  </div>
+                </div>
+                <div class="preview-footer">
+                  <span class="tiny-dot"></span
+                  ><span data-i18n="connectedTogether">常用服务，集中管理</span>
+                </div>
+              </div>
+            </div>
+          </div>
+          <div class="floating-chip">
+            <span aria-hidden="true">⌘</span><span data-i18n="nativeChip">SwiftUI · 原生交互</span>
+          </div>
+        </div>
+      </section>
+      <section class="service-strip wrap" aria-label="支持的 Cloudflare 产品" data-label="services">
+        <span>DNS</span><span>Tunnel</span><span>Access</span><span>R2</span><span>Workers</span
+        ><span>Pages</span><span>AI Gateway</span>
+      </section>
+      <section id="features" class="section wrap" aria-labelledby="features-title">
+        <div class="section-heading">
+          <p class="eyebrow" data-i18n="featuresEyebrow">日常操作，少一点来回</p>
+          <h2 id="features-title" data-i18n="featuresTitle">按你要做的事组织</h2>
+          <p data-i18n="featuresIntro">
+            连接 Cloudflare 账户，选择需要的功能。一个 Token 可以用于多个产品，也可以为不同功能分配专用
+            Token。
+          </p>
+        </div>
+        <div class="feature-grid">
+          <article class="feature">
+            <span class="feature-icon orange" aria-hidden="true">◎</span>
+            <h3 data-i18n="networkTitle">域名与网络</h3>
+            <p data-i18n="networkCopy">
+              查找和修改 DNS 记录，管理 Tunnel、主机名映射与 Access。把公网入口和访问配置放在一起处理。
+            </p>
+            <span class="feature-meta">DNS · Tunnel · Access</span>
+          </article>
+          <article class="feature">
+            <span class="feature-icon blue" aria-hidden="true">▱</span>
+            <h3 data-i18n="storageTitle">文件与邮件</h3>
+            <p data-i18n="storageCopy">
+              浏览 R2 对象、上传文件、复制链接，查看存储桶策略。管理 Email Routing 转发规则与目的地址。
+            </p>
+            <span class="feature-meta">R2 · Email Routing</span>
+          </article>
+          <article class="feature">
+            <span class="feature-icon violet" aria-hidden="true">✳</span>
+            <h3 data-i18n="computeTitle">计算与 AI</h3>
+            <p data-i18n="computeCopy">
+              查看 Workers 和 Pages，管理 AI Gateway 路由与模型别名。检查用量，运行 Workers AI 调试。
+            </p>
+            <span class="feature-meta">Workers · Pages · AI</span>
+          </article>
+        </div>
+      </section>
+      <section class="native-section wrap" aria-labelledby="native-title">
+        <div class="native-visual" aria-hidden="true">
+          <div class="native-tile"><img src="icon.png" width="86" height="86" alt="" /></div>
+          <div class="native-label">SwiftUI</div>
+        </div>
+        <div class="native-copy">
+          <p class="eyebrow" data-i18n="nativeEyebrow">熟悉的 Apple 体验</p>
+          <h2 id="native-title" data-i18n="nativeTitle">轻巧，通透，贴合设备</h2>
+          <p data-i18n="nativeCopy">
+            使用 Swift 和 SwiftUI 构建。原生导航、表单和系统分享，让 iPhone 与 iPad 上的操作自然衔接。
+          </p>
+          <ul>
+            <li data-i18n="nativeItem1">中文默认，支持切换英文</li>
+            <li data-i18n="nativeItem2">凭证保存在设备上，启动后延续账户状态</li>
+            <li data-i18n="nativeItem3">源码支持通过 Xcode 运行 Mac Catalyst</li>
+          </ul>
+        </div>
+      </section>
+      <section id="download" class="download-section wrap" aria-labelledby="download-title">
+        <div class="download-glow"></div>
+        <div class="download-content">
+          <p class="eyebrow" data-i18n="downloadEyebrow">开源 · 自己掌握</p>
+          <h2 id="download-title" data-i18n="downloadTitle">把常用服务带在身边</h2>
+          <p data-i18n="downloadCopy">
+            下载 iPhone / iPad 安装包，或从源码构建。CFDeck 是独立开源项目，与 Cloudflare 无隶属关系。
+          </p>
+          <a
+            class="button primary"
+            data-link="download"
+            href="https://github.com/barogram/CFDeck/releases/download/v0.0.1/CFDeck-0.0.1-unsigned.ipa"
+            ><span data-i18n="downloadIPA">下载 IPA</span><span aria-hidden="true">↓</span></a
+          >
+          <div class="download-links">
+            <a
+              data-link="release"
+              href="https://github.com/barogram/CFDeck/releases/tag/v0.0.1"
+              data-i18n="releaseNotes"
+              >版本说明</a
+            ><a
+              data-link="checksums"
+              href="https://github.com/barogram/CFDeck/releases/download/v0.0.1/SHA256SUMS"
+              data-i18n="checksums"
+              >SHA256 校验文件</a
+            >
+          </div>
+          <div class="install-note">
+            <span aria-hidden="true">ⓘ</span>
+            <p data-i18n="installNote">
+              适用于 iOS / iPadOS 26 及以上。提供的 IPA 未签名，需要自行签名后才能安装；不能像 App Store
+              应用一样直接安装。Mac Catalyst 可从源码在 Xcode 中运行。
+            </p>
+          </div>
+        </div>
+      </section>
+    </main>
+    <footer class="footer wrap">
+      <p>CFDeck <span data-version>v0.0.1</span></p>
+      <p data-i18n="starCopy">用着顺手，欢迎在 GitHub 点个 Star。遇到问题可提交 Issue。</p>
+      <div>
+        <a data-link="issues" href="https://github.com/barogram/CFDeck/issues">Issues</a
+        ><a data-link="license" href="https://github.com/barogram/CFDeck/blob/main/LICENSE">MIT</a
+        ><a data-link="repository" href="https://github.com/barogram/CFDeck">GitHub ↗</a>
+      </div>
+    </footer>
+  </body>
+</html>
