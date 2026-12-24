@@ -1,0 +1,32 @@
+name: Native checks
+
+on:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  apple:
+    runs-on: macos-26
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+      - run: swift test -Xswiftc -warnings-as-errors
+      - name: Build Mac Catalyst
+        run: |
+          xcodebuild -project CFDeck.xcodeproj -scheme CFDeck -configuration Debug \
+            -destination 'platform=macOS,variant=Mac Catalyst' CODE_SIGN_IDENTITY=- build
+      - name: Test isolated iPhone workflows
+        run: |
+          device=$(xcrun simctl list devices available -j | python3 -c '
+          import sys,json
+          devices=json.load(sys.stdin)["devices"]
+          print(next(d["udid"] for runtime,items in sorted(devices.items(),reverse=True)
+                     if ".iOS-" in runtime and int(runtime.split(".iOS-")[-1].split("-")[0]) >= 26
+                     for d in items if d["name"].startswith("iPhone")))')
+          xcodebuild -project CFDeck.xcodeproj -scheme CFDeck -configuration Debug \
+            -destination "platform=iOS Simulator,id=$device" -parallel-testing-enabled NO test

@@ -1,0 +1,62 @@
+name: Release
+
+on:
+  push:
+    tags: ['v*']
+
+concurrency:
+  group: cfdeck-release-${{ github.ref }}
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: macos-26
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+      - run: swift test -Xswiftc -warnings-as-errors
+      - name: Package unsigned iPhoneOS build
+        run: scripts/package-apple.sh
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: cfdeck-ios
+          if-no-files-found: error
+          path: |
+            dist-release/*.ipa
+            dist-release/SHA256SUMS
+  publish:
+    needs: build
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@634f93cb2916e3fdff6788551b99b062d0335ce0
+        with:
+          name: cfdeck-ios
+          path: dist-release
+      - name: Verify artifacts and publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          cd dist-release
+          [[ "$GITHUB_REF_NAME" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          asset="CFDeck-${GITHUB_REF_NAME#v}-unsigned.ipa"
+          sha256sum -c SHA256SUMS
+          unzip -tq "$asset"
+          awk -v ref="$GITHUB_REF_NAME" '/^## /{if(found)exit; found=($2==ref);next}found' ../CHANGELOG.md > notes.md
+          test -s notes.md
+          gh release create "$GITHUB_REF_NAME" "$asset" SHA256SUMS --verify-tag --latest \
+            --title "CFDeck $GITHUB_REF_NAME" --notes-file notes.md
+          mkdir verify
+          gh release download "$GITHUB_REF_NAME" --pattern "$asset" --pattern SHA256SUMS --dir verify
+          cd verify
+          sha256sum -c SHA256SUMS
