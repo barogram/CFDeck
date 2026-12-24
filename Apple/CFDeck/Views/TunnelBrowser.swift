@@ -1,0 +1,742 @@
+import Security
+import SwiftUI
+
+struct TNItem: Identifiable {
+  let id: String
+  let value: [String: Any]
+  var name: String {
+    value["name"] as? String ?? value["network"] as? String ?? value["hostname"] as? String ?? id
+  }
+}
+struct TNError: LocalizedError {
+  let message: String
+  var errorDescription: String? { message }
+}
+enum TNJSON {
+  static func root(_ data: Data) throws -> [String: Any] {
+    guard let json = try JSONSerialization.jsonObject(with: data) as? [String: Any] else {
+      throw TNError(message: "Invalid response")
+    }
+    return json
+  }
+  static func result(_ data: Data) throws -> [String: Any] {
+    guard let result = try root(data)["result"] as? [String: Any] else {
+      throw TNError(message: "Invalid response")
+    }
+    return result
+  }
+  static func data(_ value: Any) throws -> Data {
+    try JSONSerialization.data(withJSONObject: value, options: [.sortedKeys])
+  }
+  static func pretty(_ value: Any) -> String {
+    guard
+      let raw = try? JSONSerialization.data(
+        withJSONObject: value, options: [.prettyPrinted, .sortedKeys])
+    else { return "{}" }
+    return String(decoding: raw, as: UTF8.self)
+  }
+  static func equal(_ a: [String: Any], _ b: [String: Any]) -> Bool {
+    NSDictionary(dictionary: a).isEqual(to: b)
+  }
+}
+struct TunnelBrowser: View {
+  let api: API
+  let accountID: String
+  @Environment(\.locale) private var locale
+  @State private var rows: [TNItem] = []
+  @State private var error: String?
+  @State private var busy = false
+  @State private var adding = false
+  @State private var newName = ""
+  @State private var query = ""
+  private var base: String { "/accounts/\(accountID)" }
+  private func t(_ zh: String, _ en: String) -> String {
+    locale.language.languageCode?.identifier == "en" ? en : zh
+  }
+  var body: some View {
+    List {
+      if let error { Text(error).foregroundStyle(.orange) }
+      Section {
+        NavigationLink(t("私网路由", "Private routes")) {
+          TNCollection(
+            api: api, path: base + "/teamnet/routes", title: t("私网路由", "Private routes"),
+            kind: "route")
+        }
+        NavigationLink(t("虚拟网络", "Virtual networks")) {
+          TNCollection(
+            api: api, path: base + "/teamnet/virtual_networks",
+            title: t("虚拟网络", "Virtual networks"), kind: "network")
+        }
+      }
+      Section(t("隧道", "Tunnels")) {
+        if busy { ProgressView() }
+        ForEach(rows.filter { query.isEmpty || $0.name.localizedCaseInsensitiveContains(query) }) {
+          row in
+          NavigationLink {
+            TNDetail(api: api, accountID: accountID, tunnel: row)
+          } label: {
+            VStack(alignment: .leading) {
+              Text(row.name).font(.headline)
+              Text(row.value["status"] as? String ?? "").font(.caption).foregroundStyle(.secondary)
+            }
+          }
+        }
+        if !busy && rows.isEmpty {
+          ContentUnavailableView(t("没有隧道", "No tunnels"), systemImage: "network")
+        }
+      }
+    }.navigationTitle(t("Cloudflare Tunnel", "Cloudflare Tunnel")).searchable(text: $query)
+      .refreshable { await load() }.task { await load() }
+      .toolbar {
+        Button {
+          adding = true
+        } label: {
+          Image(systemName: "plus")
+        }.disabled(!api.allowWrites)
+      }
+      .alert(t("新建远程管理隧道", "Create remotely managed tunnel"), isPresented: $adding) {
+        TextField(t("名称", "Name"), text: $newName)
+        Button(t("创建", "Create")) { Task { await create() } }
+        Button(t("取消", "Cancel"), role: .cancel) {}
+      }
+  }
+  private func load() async {
+    busy = true
+    defer { busy = false }
+    do {
+      rows = try await tnList(api, path: base + "/cfd_tunnel", query: ["is_deleted": "false"])
+      error = nil
+    } catch { self.error = error.localizedDescription }
+  }
+  private func create() async {
+    do {
+      guard api.allowWrites, !newName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
+        throw TNError(message: t("请输入名称", "Enter a name"))
+      }
+      _ = try await api.request(
+        "POST", base + "/cfd_tunnel",
+        body: TNJSON.data(["name": newName, "config_src": "cloudflare"]))
+      newName = ""
+      await load()
+    } catch { self.error = error.localizedDescription }
+  }
+}
+func tnList(_ api: API, path: String, query: [String: String] = [:]) async throws -> [TNItem] {
+  var items: [TNItem] = []
+  var page = 1
+  while true {
+    var q = query
+    q["page"] = String(page)
+    q["per_page"] = path == "/zones" ? "50" : "100"
+    let root = try TNJSON.root(await api.request("GET", path, query: q))
+    guard let rows = root["result"] as? [[String: Any]] else {
+      throw TNError(message: "Invalid list response")
+    }
+    items += rows.compactMap { row in (row["id"] as? String).map { TNItem(id: $0, value: row) } }
+    let total = (root["result_info"] as? [String: Any])?["total_pages"] as? Int ?? page
+    if rows.isEmpty || page >= total { return items }
+    page += 1
+  }
+}
+struct TNDetail: View {
+  let api: API
+  let accountID: String
+  let tunnel: TNItem
+  @Environment(Session.self) private var session
+  private var profile: Account? { session.active.flatMap { $0.accountID == accountID ? $0 : nil } }
+  @Environment(\.locale) private var locale
+  @Environment(\.dismiss) private var dismiss
+  @State private var current: [String: Any] = [:]
+  @State private var connections: [[String: Any]] = []
+  @State private var name = ""
+  @State private var error: String?
+  @State private var token: String?
+  @State private var deleting = false
+  @State private var rotating = false
+  @State private var disconnectID: String?
+  @State private var showToken = false
+  @State private var busy = false
+  private var path: String { "/accounts/\(accountID)/cfd_tunnel/\(tunnel.id)" }
+  private func t(_ zh: String, _ en: String) -> String {
+    locale.language.languageCode?.identifier == "en" ? en : zh
+  }
+  var body: some View {
+    List {
+      if let error { Text(error).foregroundStyle(.orange).textSelection(.enabled) }
+      Section(t("隧道", "Tunnel")) {
+        LabeledContent("ID", value: tunnel.id).font(.caption.monospaced()).textSelection(.enabled)
+        LabeledContent(t("状态", "Status"), value: current["status"] as? String ?? "")
+        TextField(t("名称", "Name"), text: $name)
+        Button(t("保存名称", "Save name")) { Task { await rename() } }.disabled(
+          busy || !api.allowWrites)
+      }
+      Section(t("部署", "Deployment")) {
+        Button(t("显示部署 Token…", "Show deployment token…")) { Task { await deploymentToken() } }
+          .disabled(!api.allowWrites)
+        Button(t("轮换部署 Token…", "Rotate deployment token…"), role: .destructive) { rotating = true }
+          .disabled(!api.allowWrites)
+        if current["config_src"] as? String == "cloudflare" {
+          NavigationLink(t("公网主机名与配置", "Public hostnames and configuration")) {
+            TNConfiguration(api: api, path: path + "/configurations")
+          }
+        }
+        NavigationLink(t("绑定公网域名…", "Bind a public hostname…")) {
+          if let profile, let dns = profile.api(.domains) {
+            TNDNSBinding(api: dns, tunnelID: tunnel.id)
+          } else if let profile {
+            ConfigureAccount(account: profile, feature: "DNS")
+          }
+        }
+        Text(tunnel.id + ".cfargotunnel.com").font(.caption.monospaced()).textSelection(.enabled)
+      }
+      Section(t("连接器", "Connectors")) {
+        ForEach(Array(connections.enumerated()), id: \.offset) { _, value in
+          VStack(alignment: .leading) {
+            Text(value["client_id"] as? String ?? value["id"] as? String ?? "cloudflared").font(
+              .caption.monospaced())
+            Text(value["origin_ip"] as? String ?? "").font(.caption)
+            if let id = value["client_id"] as? String {
+              Button(t("断开此连接器…", "Disconnect connector…"), role: .destructive) {
+                disconnectID = id
+              }.disabled(!api.allowWrites)
+            }
+          }
+        }
+      }
+      Section {
+        Button(t("删除隧道…", "Delete tunnel…"), role: .destructive) { deleting = true }.disabled(
+          !api.allowWrites || busy)
+      }
+    }.navigationTitle(tunnel.name).task { await load() }.refreshable { await load() }
+      .confirmationDialog(
+        t("断开此连接器？", "Disconnect this connector?"),
+        isPresented: Binding(get: { disconnectID != nil }, set: { if !$0 { disconnectID = nil } })
+      ) {
+        if let id = disconnectID {
+          Button(t("断开", "Disconnect"), role: .destructive) { Task { await disconnect(id) } }
+        }
+      }
+      .alert(t("删除此隧道？", "Delete this tunnel?"), isPresented: $deleting) {
+        Button(t("删除", "Delete"), role: .destructive) { Task { await remove() } }
+      } message: {
+        Text(
+          t(
+            "将检查活动连接和私网路由，有依赖时不会删除。请先确认 DNS 和 Access 已解除关联",
+            "Active connections and private routes block deletion. Remove DNS and Access references first"
+          ))
+      }
+      .alert(t("轮换 Token？", "Rotate token?"), isPresented: $rotating) {
+        Button(t("轮换", "Rotate"), role: .destructive) { Task { await rotate() } }
+      } message: {
+        Text(t("部署此隧道的新连接器需要新 Token", "New connectors will require the new token"))
+      }
+      .sheet(isPresented: $showToken, onDismiss: { token = nil }) {
+        NavigationStack {
+          ScrollView {
+            Text(token ?? "").font(.body.monospaced()).textSelection(.enabled).padding()
+          }
+          .navigationTitle(t("部署 Token", "Deployment token")).toolbar {
+            Button(t("完成", "Done")) { showToken = false }
+          }
+        }
+      }
+  }
+  private func load() async {
+    do {
+      current = try TNJSON.result(await api.request("GET", path))
+      guard current["id"] as? String == tunnel.id,
+        current["account_tag"] == nil || current["account_tag"] as? String == accountID
+      else { throw TNError(message: "Tunnel account did not match") }
+      name = current["name"] as? String ?? tunnel.name
+      let root = try TNJSON.root(await api.request("GET", path + "/connections"))
+      connections = root["result"] as? [[String: Any]] ?? []
+    } catch { self.error = error.localizedDescription }
+  }
+  private func rename() async {
+    busy = true
+    defer { busy = false }
+    do {
+      guard api.allowWrites else { throw TNError(message: "Read only") }
+      let latest = try TNJSON.result(await api.request("GET", path))
+      guard latest["name"] as? String == current["name"] as? String else {
+        throw TNError(message: t("名称已被修改，请刷新", "Name changed. Refresh first"))
+      }
+      _ = try await api.request("PATCH", path, body: TNJSON.data(["name": name]))
+      await load()
+    } catch { self.error = error.localizedDescription }
+  }
+  private func deploymentToken() async {
+    do {
+      let root = try TNJSON.root(await api.request("GET", path + "/token"))
+      guard let value = root["result"] as? String,
+        let data = Data(base64Encoded: value),
+        let scope = try JSONSerialization.jsonObject(with: data) as? [String: Any],
+        scope["a"] as? String == accountID,
+        scope["t"] as? String == tunnel.id
+      else { throw TNError(message: "Deployment token scope could not be verified") }
+      token = value
+      showToken = true
+    } catch { self.error = error.localizedDescription }
+  }
+  private func rotate() async {
+    do {
+      guard api.allowWrites else { throw TNError(message: "Read only") }
+      let latest = try TNJSON.result(await api.request("GET", path))
+      guard latest["name"] as? String == current["name"] as? String else {
+        throw TNError(message: "Tunnel changed. Refresh first")
+      }
+      var secret = Data(count: 32)
+      let status = secret.withUnsafeMutableBytes { bytes in
+        SecRandomCopyBytes(kSecRandomDefault, 32, bytes.baseAddress!)
+      }
+      guard status == errSecSuccess else {
+        throw TNError(message: "Could not generate deployment secret")
+      }
+      let encoded = secret.base64EncodedString()
+      _ = try await api.request("PATCH", path, body: TNJSON.data(["tunnel_secret": encoded]))
+      let root = try TNJSON.root(await api.request("GET", path + "/token"))
+      guard let value = root["result"] as? String, let raw = Data(base64Encoded: value),
+        let scope = try JSONSerialization.jsonObject(with: raw) as? [String: Any],
+        scope["a"] as? String == accountID, scope["t"] as? String == tunnel.id,
+        scope["s"] as? String == encoded
+      else {
+        throw TNError(
+          message: "Rotation was not confirmed. Check the deployment token before retrying")
+      }
+      token = value
+      showToken = true
+    } catch { self.error = error.localizedDescription }
+  }
+  private func disconnect(_ id: String) async {
+    do {
+      guard api.allowWrites else { throw TNError(message: "Read only") }
+      _ = try await api.request("GET", path + "/connectors/" + id)
+      _ = try await api.request("DELETE", path + "/connections", query: ["client_id": id])
+      await load()
+    } catch { self.error = error.localizedDescription }
+  }
+  private func remove() async {
+    busy = true
+    defer { busy = false }
+    do {
+      guard api.allowWrites else { throw TNError(message: "Read only") }
+      let latest = try TNJSON.result(await api.request("GET", path))
+      guard latest["id"] as? String == tunnel.id,
+        latest["name"] as? String == current["name"] as? String,
+        latest["deleted_at"] == nil || latest["deleted_at"] is NSNull
+      else { throw DeckError.conflict }
+      guard latest["status"] as? String != "healthy", latest["status"] as? String != "degraded"
+      else { throw TNError(message: t("隧道仍在线", "Tunnel is still active")) }
+      let root = try TNJSON.root(await api.request("GET", path + "/connections"))
+      guard (root["result"] as? [[String: Any]])?.isEmpty == true else {
+        throw TNError(message: t("请先断开连接器", "Disconnect connectors first"))
+      }
+      let routes = try await tnList(
+        api, path: "/accounts/\(accountID)/teamnet/routes",
+        query: ["tunnel_id": tunnel.id, "is_deleted": "false"])
+      let hostnameRoutes = try await tnList(
+        api, path: "/accounts/\(accountID)/zerotrust/routes/hostname",
+        query: ["tunnel_id": tunnel.id, "is_deleted": "false"])
+      guard routes.isEmpty && hostnameRoutes.isEmpty else {
+        throw TNError(message: t("请先移除私网路由", "Remove private routes first"))
+      }
+      guard let dnsAPI = profile?.api(.domains), let accessAPI = profile?.api(.access) else {
+        throw TNError(
+          message: t(
+            "删除前需要 DNS 和 Access 读取权限来检查关联",
+            "Configure DNS and Access read permissions to check dependencies"))
+      }
+      let zones = try await tnList(dnsAPI, path: "/zones")
+      for zone in zones {
+        let dns = try await tnList(
+          dnsAPI, path: "/zones/\(zone.id)/dns_records",
+          query: ["type": "CNAME", "content": tunnel.id + ".cfargotunnel.com"])
+        guard dns.isEmpty else {
+          throw TNError(message: t("请先移除 DNS 绑定", "Remove DNS bindings first"))
+        }
+      }
+      let apps = try await tnList(accessAPI, path: "/accounts/\(accountID)/access/apps")
+      for app in apps {
+        if TNJSON.pretty(app.value).contains(tunnel.id) {
+          throw TNError(message: t("请先移除 Access 关联", "Remove Access references first"))
+        }
+      }
+      _ = try await api.request("DELETE", path)
+      let deleted = try TNJSON.result(await api.request("GET", path))
+      guard deleted["deleted_at"] is String else {
+        throw TNError(message: t("已提交删除，刷新确认结果", "Deletion submitted. Refresh to confirm."))
+      }
+      dismiss()
+    } catch { self.error = error.localizedDescription }
+  }
+}
+struct TNIngressDraft: Identifiable {
+  let id = UUID()
+  var hostname: String
+  var service: String
+  var path: String
+  var original: [String: Any]
+}
+struct TNConfiguration: View {
+  let api: API
+  let path: String
+  @Environment(\.locale) private var locale
+  @State private var original: [String: Any]?
+  @State private var content = "{}"
+  @State private var mappings: [TNIngressDraft] = []
+  @State private var fallback = "http_status:404"
+  @State private var advanced = false
+  @State private var error: String?
+  @State private var saving = false
+  private func t(_ zh: String, _ en: String) -> String {
+    locale.language.languageCode?.identifier == "en" ? en : zh
+  }
+  var body: some View {
+    Form {
+      Section {
+        Text(
+          t(
+            "编辑远程配置。保留 originRequest 等现有字段，最后一条 ingress 必须为无 hostname 的兜底规则",
+            "Edit the remote configuration, preserving originRequest and other fields. The last ingress rule must be a catch-all"
+          )
+        ).font(.caption)
+        ForEach($mappings) { $mapping in
+          TextField(t("公网主机名", "Public hostname"), text: $mapping.hostname)
+            .textInputAutocapitalization(.never).autocorrectionDisabled()
+          TextField(
+            t("服务，如 http://localhost:8080", "Service, such as http://localhost:8080"),
+            text: $mapping.service
+          ).textInputAutocapitalization(.never).autocorrectionDisabled()
+          TextField(t("路径正则（选填）", "Path expression (optional)"), text: $mapping.path)
+            .autocorrectionDisabled()
+        }.onDelete { mappings.remove(atOffsets: $0) }
+        Button(t("添加主机名", "Add hostname")) {
+          mappings.append(
+            TNIngressDraft(hostname: "", service: "http://localhost:8080", path: "", original: [:]))
+        }
+        TextField(t("兜底服务", "Catch-all service"), text: $fallback).textInputAutocapitalization(
+          .never)
+        Toggle(t("高级 JSON", "Advanced JSON"), isOn: $advanced)
+          .onChange(of: advanced) { _, enabled in
+            if enabled { content = TNJSON.pretty(formConfig()) }
+          }
+        if advanced { TextEditor(text: $content).font(.body.monospaced()).frame(minHeight: 450) }
+      }
+      if let error { Text(error).foregroundStyle(.orange) }
+    }.navigationTitle(t("远程配置", "Remote configuration"))
+      .task { await load() }
+      .toolbar {
+        Button(t("保存", "Save")) { Task { await save() } }.disabled(
+          saving || original == nil || !api.allowWrites)
+      }
+  }
+  private func load() async {
+    do {
+      let result = try TNJSON.result(await api.request("GET", path))
+      guard let config = result["config"] as? [String: Any] else {
+        throw TNError(message: "No remote config")
+      }
+      original = config
+      content = TNJSON.pretty(config)
+      let ingress = config["ingress"] as? [[String: Any]] ?? []
+      mappings = ingress.dropLast().map {
+        TNIngressDraft(
+          hostname: $0["hostname"] as? String ?? "", service: $0["service"] as? String ?? "",
+          path: $0["path"] as? String ?? "", original: $0)
+      }
+      fallback = ingress.last?["service"] as? String ?? "http_status:404"
+    } catch { self.error = error.localizedDescription }
+  }
+  private func formConfig() -> [String: Any] {
+    var result = original ?? [:]
+    var rules = mappings.map { draft -> [String: Any] in
+      var row = draft.original
+      row["hostname"] = draft.hostname
+      row["service"] = draft.service
+      if draft.path.isEmpty { row.removeValue(forKey: "path") } else { row["path"] = draft.path }
+      return row
+    }
+    var catchAll = ((original?["ingress"] as? [[String: Any]])?.last) ?? [:]
+    catchAll.removeValue(forKey: "hostname")
+    catchAll.removeValue(forKey: "path")
+    catchAll["service"] = fallback
+    rules.append(catchAll)
+    result["ingress"] = rules
+    return result
+  }
+  private func save() async {
+    saving = true
+    defer { saving = false }
+    do {
+      guard api.allowWrites, let original else { throw TNError(message: "Read only") }
+      let raw = advanced ? content.data(using: .utf8) : try TNJSON.data(formConfig())
+      guard let raw,
+        let config = try JSONSerialization.jsonObject(with: raw) as? [String: Any],
+        let ingress = config["ingress"] as? [[String: Any]], let last = ingress.last,
+        last["hostname"] == nil, last["path"] == nil, last["service"] as? String != nil
+      else {
+        throw TNError(
+          message: t("配置无效或缺少兜底 ingress", "Invalid config or missing catch-all ingress"))
+      }
+      let latest = try TNJSON.result(await api.request("GET", path))
+      guard let existing = latest["config"] as? [String: Any], TNJSON.equal(existing, original)
+      else {
+        throw TNError(message: t("配置已变化，请返回后重新打开", "Configuration changed. Reopen before editing"))
+      }
+      _ = try await api.request("PUT", path, body: TNJSON.data(["config": config]))
+      await load()
+    } catch { self.error = error.localizedDescription }
+  }
+}
+struct TNCollection: View {
+  let api: API
+  let path: String
+  let title: String
+  let kind: String
+  @Environment(\.locale) private var locale
+  @State private var rows: [TNItem] = []
+  @State private var editor: TNItem?
+  @State private var adding = false
+  @State private var deleting: TNItem?
+  @State private var error: String?
+  private func t(_ zh: String, _ en: String) -> String {
+    locale.language.languageCode?.identifier == "en" ? en : zh
+  }
+  var body: some View {
+    List {
+      if let error { Text(error).foregroundStyle(.orange) }
+      ForEach(rows) { row in
+        Button {
+          editor = row
+        } label: {
+          VStack(alignment: .leading) {
+            Text(row.name)
+            Text(row.value["comment"] as? String ?? "").font(.caption).foregroundStyle(.secondary)
+          }
+        }.swipeActions {
+          Button(t("删除", "Delete"), role: .destructive) { deleting = row }.disabled(
+            !api.allowWrites)
+        }
+      }
+    }.navigationTitle(title).task { await load() }.refreshable { await load() }
+      .toolbar {
+        Button {
+          adding = true
+        } label: {
+          Image(systemName: "plus")
+        }.disabled(!api.allowWrites)
+      }
+      .sheet(item: $editor) { row in
+        NavigationStack {
+          TNObjectEditor(api: api, path: path, kind: kind, original: row) { Task { await load() } }
+        }
+      }
+      .sheet(isPresented: $adding) {
+        NavigationStack {
+          TNObjectEditor(api: api, path: path, kind: kind, original: nil) { Task { await load() } }
+        }
+      }
+      .confirmationDialog(
+        t("删除资源？", "Delete resource?"),
+        isPresented: Binding(get: { deleting != nil }, set: { if !$0 { deleting = nil } })
+      ) {
+        if let deleting {
+          Button(deleting.name, role: .destructive) { Task { await remove(deleting) } }
+        }
+      }
+  }
+  private func load() async {
+    do {
+      rows = try await tnList(api, path: path, query: ["is_deleted": "false"])
+      error = nil
+    } catch { self.error = error.localizedDescription }
+  }
+  private func remove(_ row: TNItem) async {
+    do {
+      guard api.allowWrites else { throw TNError(message: "Read only") }
+      let latest = try TNJSON.result(await api.request("GET", path + "/" + row.id))
+      guard TNJSON.equal(latest, row.value) else {
+        throw TNError(message: t("资源已变化，请刷新", "Resource changed. Refresh first"))
+      }
+      if kind == "network" {
+        guard row.value["is_default_network"] as? Bool != true else {
+          throw TNError(message: t("不能删除默认网络", "Cannot delete the default network"))
+        }
+        let base = path.replacingOccurrences(of: "/virtual_networks", with: "/routes")
+        let dependencies = try await tnList(
+          api, path: base, query: ["virtual_network_id": row.id, "is_deleted": "false"])
+        guard dependencies.isEmpty else {
+          throw TNError(message: t("网络仍有路由", "Network has routes"))
+        }
+      }
+      _ = try await api.request("DELETE", path + "/" + row.id)
+      await load()
+    } catch { self.error = error.localizedDescription }
+  }
+}
+struct TNObjectEditor: View {
+  let api: API
+  let path: String
+  let kind: String
+  let original: TNItem?
+  let changed: () -> Void
+  @Environment(\.dismiss) private var dismiss
+  @Environment(\.locale) private var locale
+  @State private var value = "{}"
+  @State private var fieldName = ""
+  @State private var fieldComment = ""
+  @State private var destination = ""
+  @State private var networkID = ""
+  @State private var isDefault = false
+  @State private var advanced = false
+  @State private var error: String?
+  @State private var busy = false
+  private func t(_ zh: String, _ en: String) -> String {
+    locale.language.languageCode?.identifier == "en" ? en : zh
+  }
+  private var keys: [String] {
+    kind == "network"
+      ? ["name", "comment", "is_default_network"]
+      : ["network", "tunnel_id", "comment", "virtual_network_id"]
+  }
+  var body: some View {
+    Form {
+      if kind == "network" {
+        TextField(t("网络名称", "Network name"), text: $fieldName)
+        Toggle(t("设为默认网络", "Set as default network"), isOn: $isDefault)
+      } else {
+        TextField(t("网段，如 10.0.0.0/24", "Network, such as 10.0.0.0/24"), text: $fieldName)
+          .textInputAutocapitalization(.never).autocorrectionDisabled()
+        TextField(t("目标隧道 ID", "Destination tunnel ID"), text: $destination)
+          .textInputAutocapitalization(.never).autocorrectionDisabled()
+        TextField(t("虚拟网络 ID（选填）", "Virtual network ID (optional)"), text: $networkID)
+          .textInputAutocapitalization(.never).autocorrectionDisabled()
+      }
+      TextField(t("备注", "Comment"), text: $fieldComment, axis: .vertical)
+      Toggle(t("高级 JSON", "Advanced JSON"), isOn: $advanced)
+        .onChange(of: advanced) { _, new in if new { value = TNJSON.pretty(fields()) } }
+      if advanced {
+        Text(t("JSON 字段", "JSON fields") + " · " + keys.joined(separator: ", ")).font(.caption)
+        TextEditor(text: $value).font(.body.monospaced()).frame(minHeight: 350)
+      }
+      if let error { Text(error).foregroundStyle(.orange) }
+    }.navigationTitle(t(original == nil ? "添加" : "编辑", original == nil ? "Add" : "Edit"))
+      .toolbar {
+        ToolbarItem(placement: .cancellationAction) { Button(t("取消", "Cancel")) { dismiss() } }
+        ToolbarItem(placement: .confirmationAction) {
+          Button(t("保存", "Save")) { Task { await save() } }.disabled(busy || !api.allowWrites)
+        }
+      }.onAppear {
+        if let original {
+          value = TNJSON.pretty(original.value.filter { keys.contains($0.key) })
+          fieldName = original.value[kind == "network" ? "name" : "network"] as? String ?? ""
+          fieldComment = original.value["comment"] as? String ?? ""
+          destination = original.value["tunnel_id"] as? String ?? ""
+          networkID = original.value["virtual_network_id"] as? String ?? ""
+          isDefault = original.value["is_default_network"] as? Bool ?? false
+        } else {
+          value =
+            kind == "network"
+            ? "{\"name\":\"\",\"comment\":\"\",\"is_default_network\":false}"
+            : "{\"network\":\"\",\"tunnel_id\":\"\",\"comment\":\"\"}"
+        }
+      }
+  }
+  private func fields() -> [String: Any] {
+    var object: [String: Any] = ["comment": fieldComment]
+    if kind == "network" {
+      object["name"] = fieldName
+      object["is_default_network"] = isDefault
+    } else {
+      object["network"] = fieldName
+      object["tunnel_id"] = destination
+      if !networkID.isEmpty { object["virtual_network_id"] = networkID }
+    }
+    return object
+  }
+  private func save() async {
+    busy = true
+    defer { busy = false }
+    do {
+      let raw = advanced ? value.data(using: .utf8) : try TNJSON.data(fields())
+      guard api.allowWrites, let raw,
+        let object = try JSONSerialization.jsonObject(with: raw) as? [String: Any],
+        Set(object.keys).isSubset(of: Set(keys))
+      else { throw TNError(message: "Invalid input") }
+      if let original {
+        let latest = try TNJSON.result(await api.request("GET", path + "/" + original.id))
+        guard TNJSON.equal(latest, original.value) else {
+          throw TNError(message: t("资源已变化，请刷新", "Resource changed. Refresh first"))
+        }
+      }
+      _ = try await api.request(
+        original == nil ? "POST" : "PATCH", path + (original.map { "/" + $0.id } ?? ""), body: raw)
+      changed()
+      dismiss()
+    } catch { self.error = error.localizedDescription }
+  }
+}
+
+struct TNDNSBinding: View {
+  let api: API
+  let tunnelID: String
+  @Environment(\.locale) private var locale
+  @State private var zones: [TNItem] = []
+  @State private var zoneID = ""
+  @State private var hostname = ""
+  @State private var message: String?
+  @State private var busy = false
+  private func t(_ zh: String, _ en: String) -> String {
+    locale.language.languageCode?.identifier == "en" ? en : zh
+  }
+  var body: some View {
+    Form {
+      Picker(t("DNS 区域", "DNS zone"), selection: $zoneID) {
+        Text(t("选择区域", "Select zone")).tag("")
+        ForEach(zones) { Text($0.name).tag($0.id) }
+      }
+      TextField(t("主机名", "Hostname"), text: $hostname).textInputAutocapitalization(.never)
+        .autocorrectionDisabled()
+      Text(tunnelID + ".cfargotunnel.com").font(.caption.monospaced()).textSelection(.enabled)
+      Text(
+        t(
+          "仅创建新的代理 CNAME，不覆盖已有记录。请另行配置隧道 ingress",
+          "Creates a new proxied CNAME without overwriting records. Configure tunnel ingress separately"
+        )
+      ).font(.caption)
+      Button(t("创建绑定", "Create binding")) { Task { await bind() } }.disabled(
+        zoneID.isEmpty || hostname.isEmpty || busy || !api.allowWrites)
+      if let message { Text(message).foregroundStyle(.orange) }
+    }.navigationTitle(t("绑定公网域名", "Bind public hostname"))
+      .task {
+        do { zones = try await tnList(api, path: "/zones") } catch {
+          message = error.localizedDescription
+        }
+      }
+  }
+  private func bind() async {
+    busy = true
+    defer { busy = false }
+    do {
+      guard api.allowWrites, let zone = zones.first(where: { $0.id == zoneID }) else {
+        throw TNError(message: "Select a zone")
+      }
+      try await dnsVerifyZone(api, Zone(id: zone.id, name: zone.name, status: nil))
+      let name = try DNSRules.owner(hostname, zone: zone.name)
+      let existing = try await tnList(
+        api, path: "/zones/\(zone.id)/dns_records", query: ["name": name])
+      guard existing.isEmpty else {
+        throw TNError(
+          message: t(
+            "此名称已有 DNS 记录，请在 DNS 中编辑", "DNS records already exist at this name. Edit them in DNS"))
+      }
+      _ = try await api.request(
+        "POST", "/zones/\(zone.id)/dns_records",
+        body: TNJSON.data([
+          "type": "CNAME", "name": name, "content": tunnelID + ".cfargotunnel.com", "proxied": true,
+          "ttl": 1,
+        ]))
+      message = t("已创建 DNS 绑定", "DNS binding created")
+    } catch { message = error.localizedDescription }
+  }
+}

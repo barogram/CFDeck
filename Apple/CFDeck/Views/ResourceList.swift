@@ -1,0 +1,403 @@
+import SwiftUI
+
+struct ResourceList: View {
+  let account: Account
+  let endpoint: Endpoint
+  var mail: API?
+  @Environment(\.locale) private var l
+  @State private var query = ""
+  @State private var rows: [JSON] = []
+  @State private var adding = false
+  @State private var error = ""
+  @State private var page = 0
+  @State private var cursor: String?
+  @State private var more = false
+  @State private var busy = false
+  private var kind: Resource { endpoint.kind }
+  private var filtered: [JSON] {
+    rows.filter {
+      query.isEmpty
+        || (kind.title($0) + " " + kind.subtitle($0)).localizedCaseInsensitiveContains(query)
+    }
+  }
+  var body: some View {
+    List {
+      if !error.isEmpty {
+        Section {
+          Text(error).foregroundStyle(.red).font(.callout)
+          Button(l.t("重试", "Retry")) { Task { await load() } }
+        }
+      }
+      if !endpoint.api.allowWrites && mail == nil
+        && (kind.canDelete || kind.create != nil || kind.update != nil)
+      {
+        Label(l.t("此 Token 已设为只读", "Read-only token"), systemImage: "lock").font(.footnote)
+          .foregroundStyle(.secondary)
+      }
+      ForEach(filtered, id: \.self) { item in
+        NavigationLink {
+          if let mail {
+            EmailRouting(api: mail, accountID: account.accountID, zone: item.zone)
+          } else {
+            ResourceDetail(account: account, endpoint: endpoint, row: item) {
+              Task { await load() }
+            }
+          }
+        } label: {
+          VStack(alignment: .leading, spacing: 5) {
+            Text(kind.title(item)).font(.headline).lineLimit(2)
+            let sub = kind.subtitle(item)
+            if !sub.isEmpty {
+              Text(sub).font(.caption.monospacedDigit()).foregroundStyle(.secondary)
+            }
+          }.padding(.vertical, 3)
+        }
+      }
+      if busy {
+        ProgressView().frame(maxWidth: .infinity)
+      } else if more {
+        Button(l.t("载入更多", "Load more")) { Task { await load(next: true) } }
+      } else if filtered.isEmpty && error.isEmpty {
+        if query.isEmpty {
+          ContentUnavailableView(l.t("暂无资源", "No resources"), systemImage: "tray")
+        } else {
+          ContentUnavailableView.search(text: query)
+        }
+      }
+    }
+    .navigationTitle(
+      mail == nil ? l.t(kind.label.0, kind.label.1) : l.t("选择邮件域名", "Choose email domain")
+    )
+    .searchable(text: $query, prompt: l.t("搜索已载入的资源", "Search loaded resources"))
+    .refreshable { await load() }
+    .task { if page == 0 { await load() } }
+    .toolbar {
+      Button(l.t("刷新", "Refresh"), systemImage: "arrow.clockwise") { Task { await load() } }
+        .disabled(busy)
+      if mail == nil && kind.create != nil && endpoint.api.allowWrites {
+        Button(l.t("添加…", "Add…"), systemImage: "plus") { adding = true }.disabled(busy)
+      }
+    }
+    .sheet(isPresented: $adding) {
+      ResourceEditor(endpoint: endpoint, row: nil) { Task { await load() } }
+    }
+  }
+  private func load(next: Bool = false) async {
+    guard !busy else { return }
+    busy = true
+    defer { busy = false }
+    let number = next ? page + 1 : 1
+    do {
+      let value = try await endpoint.page(number, cursor: next ? cursor : nil)
+      var seen = Set<String>()
+      let result = (next ? rows + value.rows : value.rows).filter {
+        let id = kind.identifier($0)
+        return id.isEmpty || seen.insert(id).inserted
+      }
+      more =
+        value.more && (!next || result.count > rows.count)
+        && (!next || cursor == nil || cursor != value.cursor)
+      rows = result
+      cursor = value.cursor
+      page = number
+      error = ""
+    } catch {
+      if !next {
+        rows = []
+        page = 0
+        more = false
+        cursor = nil
+      }
+      self.error = error.localizedDescription
+    }
+  }
+}
+
+extension JSON {
+  fileprivate var zone: Zone {
+    Zone(id: self["id"].string, name: self["name"].string, status: self.fields["status"]?.string)
+  }
+}
+
+struct ResourceDetail: View {
+  let account: Account
+  let endpoint: Endpoint
+  let row: JSON
+  let changed: () -> Void
+  @Environment(\.locale) private var l
+  @Environment(\.dismiss) private var dismiss
+  @State private var edit = false
+  @State private var busy = false
+  @State private var confirmation = ""
+  @State private var error = ""
+  @State private var pending: Operation?
+  @State private var live: JSON?
+  @State private var snapshot: JSON?
+  @State private var status = ""
+  private var api: API { endpoint.api }
+  private var kind: Resource { endpoint.kind }
+  private var item: JSON { live ?? row }
+  private var title: String { kind.title(item) }
+  private var id: String { kind.identifier(item) }
+  private var path: String { endpoint.path + "/" + id.segment }
+  private var parent: String { (endpoint.path as NSString).deletingLastPathComponent }
+  private enum Operation: String, Identifiable {
+    case remove, retry, rollback, deploy, check
+    var id: String { rawValue }
+    func title(_ l: Locale) -> String {
+      switch self {
+      case .remove: return l.t("删除", "Delete")
+      case .retry: return l.t("重新构建", "Retry build")
+      case .rollback: return l.t("回滚生产部署", "Roll back production")
+      case .deploy: return l.t("部署此版本", "Deploy version")
+      case .check: return l.t("重新验证域名", "Revalidate domain")
+      }
+    }
+  }
+  var body: some View {
+    List {
+      if busy { ProgressView() }
+      if !error.isEmpty {
+        Section {
+          Text(error).foregroundStyle(.red)
+          Button(l.t("刷新", "Refresh")) { Task { await inspect() } }
+        }
+      }
+      if !status.isEmpty { Text(status).foregroundStyle(.secondary) }
+      if !id.isEmpty {
+        connections
+        actions
+      }
+      facts
+      if api.allowWrites && kind.canDelete && !id.isEmpty && error.isEmpty {
+        Section {
+          Button(l.t("删除…", "Delete…"), role: .destructive) {
+            confirmation = ""
+            pending = .remove
+          }
+        }
+      }
+    }
+    .disabled(busy)
+    .navigationTitle(title).navigationBarTitleDisplayMode(.inline)
+    .toolbar {
+      if api.allowWrites && kind.update != nil && !id.isEmpty && error.isEmpty {
+        Button(l.t("编辑…", "Edit…")) { edit = true }.disabled(busy)
+      }
+    }
+    .sheet(isPresented: $edit) {
+      ResourceEditor(endpoint: endpoint, row: item) {
+        changed()
+        dismiss()
+      }
+    }
+    .alert(
+      pending?.title(l) ?? "",
+      isPresented: Binding(get: { pending != nil }, set: { if !$0 { pending = nil } }),
+      presenting: pending
+    ) { action in
+      if action == .remove {
+        TextField(title, text: $confirmation).textInputAutocapitalization(.never)
+          .autocorrectionDisabled()
+      }
+      Button(action.title(l), role: action == .remove ? .destructive : nil) {
+        Task { await apply(action) }
+      }.disabled(action == .remove && confirmation != title)
+      Button(l.t("取消", "Cancel"), role: .cancel) {}
+    } message: { action in
+      if action == .remove {
+        Text(l.t("输入名称以确认删除\n", "Type the name to confirm deletion\n") + title)
+      } else if action == .deploy && kind == .versions {
+        Text(l.t("此版本将接收全部生产流量\n", "This version will receive all production traffic\n") + title)
+      } else {
+        Text(title)
+      }
+    }
+    .task { await inspect() }
+    .refreshable { await inspect() }
+  }
+
+  @ViewBuilder private var connections: some View {
+    switch kind {
+    case .zones:
+      Section {
+        NavigationLink(l.t("DNS 记录", "DNS records")) { DNSBrowser(api: api, zone: item.zone) }
+        NavigationLink("SSL/TLS") { SSLSettings(api: api, zone: item.zone) }
+        NavigationLink(l.t("邮件路由", "Email routing")) {
+          if let mail = account.api(.email) {
+            EmailRouting(api: mail, accountID: account.accountID, zone: item.zone)
+          } else {
+            ConfigureAccount(account: account, feature: "Email Routing")
+          }
+        }
+        NavigationLink(l.t("Worker 路由", "Worker routes")) {
+          if let workers = account.api(.workers) {
+            ResourceList(
+              account: account, endpoint: Endpoint(.workerRoutes, api: workers, zoneID: id))
+          } else {
+            ConfigureAccount(account: account, feature: "Workers")
+          }
+        }
+      }
+    case .buckets:
+      Section {
+        NavigationLink(l.t("文件", "Files")) { FilesLink(account: account, bucket: id) }
+        link(.bucketDomains)
+        NavigationLink(l.t("CORS 与生命周期", "CORS & lifecycle")) {
+          BucketPolicy(api: api, bucket: id, accountID: account.accountID)
+        }
+      }
+      UsageCard(api: api, accountID: account.accountID, metric: .bucket(id))
+    case .scripts, .workers:
+      let script =
+        api.root + "/workers/scripts/"
+        + (kind == .workers ? item["name"].string.segment : id.segment)
+      Section {
+        link(.versions, script)
+        link(.deployments, script)
+        link(.secrets, script)
+      }
+    case .pages:
+      Section {
+        link(.pageDomains)
+        link(.pageBuilds)
+      }
+    case .gateways:
+      Section {
+        link(.logs)
+        link(.routes)
+        link(.aliases)
+      }
+      UsageCard(api: api, accountID: account.accountID, metric: .gateway(id))
+    case .routes:
+      Section {
+        link(.routeVersions)
+        link(.routeDeployments)
+      }
+    case .versions:
+      Section(l.t("资源绑定", "Bindings")) {
+        ForEach(item["resources"]["bindings"].items, id: \.self) { binding in
+          LabeledContent(binding["name"].string, value: binding["type"].string)
+        }
+      }
+    default: EmptyView()
+    }
+  }
+  private func link(_ child: Resource, _ custom: String? = nil) -> some View {
+    NavigationLink(l.t(child.label.0, child.label.1)) {
+      ResourceList(account: account, endpoint: Endpoint(child, api: api, parent: custom ?? path))
+    }
+  }
+  @ViewBuilder private var actions: some View {
+    if api.allowWrites {
+      switch kind {
+      case .versions, .routeVersions:
+        Button(Operation.deploy.title(l) + "…") { pending = .deploy }.disabled(snapshot == nil)
+      case .pageBuilds:
+        Button(Operation.retry.title(l) + "…") { pending = .retry }
+        if item["environment"].string == "production"
+          && item["latest_stage"]["status"].string == "success"
+        {
+          Button(Operation.rollback.title(l) + "…") { pending = .rollback }.disabled(
+            snapshot == nil)
+        }
+      case .pageDomains:
+        Button(Operation.check.title(l) + "…") { pending = .check }
+      default: EmptyView()
+      }
+    }
+  }
+  private var keys: [String] {
+    if kind == .logs {
+      return [
+        "id", "created_at", "provider", "model", "status_code", "cached", "duration", "tokens_in",
+        "tokens_out", "cost", "success",
+      ]
+    }
+    return [
+      "name", "id", "version_id", "deployment_id", "status", "type", "zone_id", "name_servers",
+      "original_name_servers", "paused", "auto_renew", "registry_expires_at", "expires_at",
+      "domain", "hostname", "enabled", "minTLS", "location", "storage_class", "service",
+      "environment", "pattern", "script", "production_branch", "subdomain", "domains", "url",
+      "latest_stage", "strategy", "versions", "number", "cache_ttl", "cache_invalidate_on_update",
+      "collect_logs", "authentication", "rate_limiting_interval", "rate_limiting_limit", "models",
+      "elements", "created_on", "created_at", "modified_on", "updated_at", "deployed_on",
+    ]
+  }
+  private var facts: some View {
+    Section(l.t("详情", "Details")) {
+      ForEach(keys.filter { item[$0] != .null }, id: \.self) { key in
+        let v = item[key].redacted
+        VStack(alignment: .leading, spacing: 4) {
+          Text(key.replacingOccurrences(of: "_", with: " ")).font(.caption).foregroundStyle(
+            .secondary)
+          Text(v.display).font(.callout.monospaced()).textSelection(.enabled)
+        }
+      }
+    }
+  }
+  private func revision() async throws -> JSON {
+    if kind == .pageBuilds {
+      return try await api.json("GET", parent)["canonical_deployment"]["id"]
+    }
+    let history = try await api.json("GET", parent + "/deployments")
+    if case .array = history { return history }
+    guard case .array = history["deployments"] else { throw DeckError.unexpected }
+    return history["deployments"]
+  }
+  private func inspect() async {
+    guard !busy, !id.isEmpty else { return }
+    busy = true
+    defer { busy = false }
+    error = ""
+    snapshot = nil
+    do {
+      if ![.logs, .deployments, .routeDeployments, .scripts, .secrets].contains(kind) {
+        let result = try await api.json("GET", endpoint.itemPath(row))
+        guard kind.identifier(result) == kind.identifier(row) else { throw DeckError.conflict }
+        live = result
+      }
+      if api.allowWrites && [.versions, .routeVersions, .pageBuilds].contains(kind) {
+        let prior = try await revision()
+        if prior != .null { snapshot = prior }
+      }
+    } catch { self.error = error.localizedDescription }
+  }
+  private func apply(_ operation: Operation) async {
+    guard api.allowWrites, !busy, !id.isEmpty else { return }
+    busy = true
+    defer { busy = false }
+    do {
+      let target = try endpoint.itemPath(item)
+      if operation != .remove { try await endpoint.verifyRevision(item) }
+      switch operation {
+      case .remove:
+        try await endpoint.remove(item, confirmation: confirmation)
+      case .check:
+        _ = try await api.request("PATCH", target)
+      case .retry:
+        _ = try await api.request("POST", target + "/retry")
+      case .rollback, .deploy:
+        guard let prior = snapshot, try await revision() == prior else { throw DeckError.conflict }
+        if operation == .rollback {
+          _ = try await api.request("POST", target + "/rollback")
+        } else {
+          let body: JSON =
+            kind == .versions
+            ? [
+              "strategy": "percentage",
+              "versions": [["version_id": .string(id), "percentage": .number(100)]],
+            ]
+            : ["version_id": .string(id)]
+          _ = try await api.json("POST", parent + "/deployments", body: body)
+          status = l.t("部署已提交，请查看部署历史", "Deployment submitted. Check deployment history.")
+          snapshot = nil
+          do { snapshot = try await revision() } catch { self.error = error.localizedDescription }
+          return
+        }
+      }
+      changed()
+      dismiss()
+    } catch { self.error = error.localizedDescription }
+  }
+}

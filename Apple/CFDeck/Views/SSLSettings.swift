@@ -1,0 +1,307 @@
+import SwiftUI
+
+struct SSLSettings: View {
+  let api: API
+  let zone: Zone
+  @Environment(\.locale) private var locale
+  @State private var mode: [String: Any]?
+  @State private var automatic: [String: Any]?
+  @State private var universal: [String: Any]?
+  @State private var edge: [[String: Any]] = []
+  @State private var origin: [[String: Any]] = []
+  @State private var errors: [String] = []
+  @State private var page = 1
+  @State private var busy = false
+  @State private var proposal: SSLProposal?
+  @State private var detail: String?
+  private var root: String { "/zones/\(zone.id)" }
+  private func text(_ zh: String, _ en: String) -> String {
+    locale.identifier.hasPrefix("en") ? en : zh
+  }
+  var body: some View {
+    List {
+      ForEach(Array(errors.enumerated()), id: \.offset) { _, issue in
+        Text(issue).foregroundStyle(.red).font(.caption)
+      }
+      Section(text("加密设置", "Encryption")) {
+        if let automatic, let value = automatic["value"] as? String {
+          LabeledContent(
+            text("模式", "Mode"),
+            value: value == "auto" ? text("自动", "Automatic") : text("自定义", "Custom"))
+          if api.allowWrites && automatic["editable"] as? Bool != false {
+            Button(text("切换模式…", "Change mode…")) {
+              proposal = SSLProposal(
+                title: text("切换加密模式", "Change encryption mode"),
+                path: root + "/settings/ssl_automatic_mode", before: automatic,
+                body: ["value": value == "auto" ? "custom" : "auto"], universal: false)
+            }
+          }
+        } else {
+          Text(text("自动模式不可用", "Automatic mode unavailable")).foregroundStyle(.secondary)
+        }
+        if let mode, let value = mode["value"] as? String {
+          LabeledContent("SSL/TLS", value: modeName(value))
+          if api.allowWrites && mode["editable"] as? Bool != false
+            && automatic?["value"] as? String == "custom"
+          {
+            Menu(text("更改加密级别…", "Change encryption level…")) {
+              ForEach(["off", "flexible", "full", "strict"], id: \.self) { next in
+                Button(modeName(next)) {
+                  proposal = SSLProposal(
+                    title: modeName(next), path: root + "/settings/ssl", before: mode,
+                    body: ["value": next], universal: false)
+                }.disabled(next == value)
+              }
+            }
+          }
+        } else {
+          Text(text("加密级别不可用", "Encryption level unavailable")).foregroundStyle(.secondary)
+        }
+        Text(
+          text(
+            "Full (strict) 要求源站证书有效，Flexible 与 Off 会降低传输保护",
+            "Full (strict) requires a valid origin certificate. Flexible and Off reduce transport protection"
+          )
+        ).font(.caption).foregroundStyle(.secondary)
+      }
+      Section("Universal SSL") {
+        if let universal, let enabled = universal["enabled"] as? Bool {
+          LabeledContent(
+            text("状态", "Status"), value: enabled ? text("已启用", "Enabled") : text("已停用", "Disabled"))
+          if api.allowWrites {
+            Button(enabled ? text("停用…", "Disable…") : text("启用…", "Enable…")) {
+              proposal = SSLProposal(
+                title: "Universal SSL", path: root + "/ssl/universal/settings", before: universal,
+                body: ["enabled": !enabled], universal: true)
+            }
+          }
+        } else {
+          Text(text("无权读取或暂不可用", "Permission missing or temporarily unavailable")).foregroundStyle(
+            .secondary)
+        }
+      }
+      Section(text("边缘证书", "Edge certificates")) {
+        ForEach(Array(edge.enumerated()), id: \.offset) { _, item in
+          certificate(item, origin: false)
+        }
+        if edge.isEmpty {
+          Text(text("当前页没有可用证书", "No certificates available on this page")).foregroundStyle(
+            .secondary)
+        }
+      }
+      Section(text("源站证书", "Origin certificates")) {
+        ForEach(Array(origin.enumerated()), id: \.offset) { _, item in
+          certificate(item, origin: true)
+        }
+        if origin.isEmpty {
+          Text(text("当前页没有可用证书", "No certificates available on this page")).foregroundStyle(
+            .secondary)
+        }
+      }
+      HStack {
+        Button(text("上一页", "Previous")) {
+          page -= 1
+          Task { await load() }
+        }.disabled(page <= 1 || busy)
+        Spacer()
+        Text(String(page))
+        Spacer()
+        Button(text("下一页", "Next")) {
+          page += 1
+          Task { await load() }
+        }.disabled((edge.count < 50 && origin.count < 50) || busy)
+      }
+    }.navigationTitle("SSL/TLS")
+      .task { await load() }.refreshable { await load() }
+      .overlay { if busy { ProgressView() } }
+      .sheet(item: $proposal) { item in
+        SSLConfirm(api: api, proposal: item, english: locale.identifier.hasPrefix("en")) {
+          await load()
+        }
+      }
+      .sheet(isPresented: Binding(get: { detail != nil }, set: { if !$0 { detail = nil } })) {
+        NavigationStack {
+          ScrollView {
+            Text(detail ?? "").font(.caption.monospaced()).textSelection(.enabled).padding()
+          }.navigationTitle(text("证书详情", "Certificate details")).toolbar {
+            Button(text("完成", "Done")) { detail = nil }
+          }
+        }
+      }
+  }
+  private func modeName(_ value: String) -> String {
+    switch value {
+    case "off": return text("关闭", "Off")
+    case "flexible": return "Flexible"
+    case "full": return "Full"
+    case "strict": return "Full (strict)"
+    default: return value
+    }
+  }
+  private func certificate(_ item: [String: Any], origin: Bool) -> some View {
+    Button {
+      let allowed = item.filter {
+        [
+          "id", "type", "status", "hosts", "hostnames", "certificate_authority", "certificates",
+          "expires_on", "request_type",
+        ].contains($0.key)
+      }
+      detail =
+        (try? String(
+          data: JSONSerialization.data(
+            withJSONObject: allowed, options: [.prettyPrinted, .sortedKeys]), encoding: .utf8))
+        ?? ""
+    } label: {
+      VStack(alignment: .leading, spacing: 5) {
+        Text((item[origin ? "hostnames" : "hosts"] as? [String] ?? []).joined(separator: ", "))
+          .foregroundStyle(.primary)
+        Text(item["status"] as? String ?? item["request_type"] as? String ?? "—").font(.caption)
+          .foregroundStyle(.secondary)
+        if let date = item["expires_on"] as? String { Text(date).font(.caption.monospaced()) }
+      }
+    }
+  }
+  @MainActor private func load() async {
+    busy = true
+    defer { busy = false }
+    errors = []
+    do { mode = try await sslResult(api, "GET", root + "/settings/ssl") as? [String: Any] } catch {
+      mode = nil
+      errors.append(error.localizedDescription)
+    }
+    do {
+      automatic =
+        try await sslResult(api, "GET", root + "/settings/ssl_automatic_mode") as? [String: Any]
+    } catch {
+      automatic = nil
+      errors.append(error.localizedDescription)
+    }
+    do {
+      universal =
+        try await sslResult(api, "GET", root + "/ssl/universal/settings") as? [String: Any]
+    } catch {
+      universal = nil
+      errors.append(error.localizedDescription)
+    }
+    do {
+      edge =
+        try await sslResult(
+          api, "GET", root + "/ssl/certificate_packs",
+          query: ["page": String(page), "per_page": "50"]) as? [[String: Any]] ?? []
+    } catch {
+      edge = []
+      errors.append(error.localizedDescription)
+    }
+    do {
+      origin =
+        try await sslResult(
+          api, "GET", "/certificates",
+          query: ["zone_id": zone.id, "page": String(page), "per_page": "50"]) as? [[String: Any]]
+        ?? []
+    } catch {
+      origin = []
+      errors.append(error.localizedDescription)
+    }
+  }
+}
+private struct SSLProposal: Identifiable {
+  let id = UUID()
+  let title: String
+  let path: String
+  let before: [String: Any]
+  let body: [String: Any]
+  let universal: Bool
+}
+private func sslResult(
+  _ api: API, _ method: String, _ path: String, query: [String: String] = [:],
+  body: [String: Any]? = nil
+) async throws -> Any {
+  let data = try await api.request(
+    method, path, query: query,
+    body: try body.map { try JSONSerialization.data(withJSONObject: $0) })
+  let json = try JSONSerialization.jsonObject(with: data)
+  return (json as? [String: Any])?["result"] ?? json
+}
+private struct SSLConfirm: View {
+  let api: API
+  let proposal: SSLProposal
+  let english: Bool
+  let refresh: () async -> Void
+  @Environment(\.dismiss) private var dismiss
+  @State private var accepted = false
+  @State private var busy = false
+  @State private var error: String?
+  var body: some View {
+    NavigationStack {
+      Form {
+        Text(proposal.title)
+        if proposal.universal && proposal.body["enabled"] as? Bool == false {
+          Text(
+            english
+              ? "Disabling Universal SSL can interrupt HTTPS. Verify another active edge certificate covers every public hostname."
+              : "停用 Universal SSL 可能中断 HTTPS。请确认其他有效边缘证书已覆盖全部公网域名"
+          ).foregroundStyle(.orange)
+        }
+        Toggle(english ? "I reviewed this change" : "已核对修改影响", isOn: $accepted)
+        if let error { Text(error).foregroundStyle(.red) }
+      }.navigationTitle(english ? "Confirm change" : "确认修改").toolbar {
+        ToolbarItem(placement: .cancellationAction) {
+          Button(english ? "Cancel" : "取消") { dismiss() }.disabled(busy)
+        }
+        ToolbarItem(placement: .confirmationAction) {
+          Button(english ? "Apply" : "应用") { Task { await apply() } }.disabled(
+            !accepted || busy || !api.allowWrites)
+        }
+      }
+    }
+  }
+  @MainActor private func apply() async {
+    busy = true
+    defer { busy = false }
+    do {
+      let current = try await sslResult(api, "GET", proposal.path) as? [String: Any] ?? [:]
+      let keys = proposal.universal ? ["enabled"] : ["value", "modified_on"]
+      guard
+        keys.allSatisfy({
+          String(describing: current[$0] ?? "") == String(describing: proposal.before[$0] ?? "")
+        })
+      else {
+        throw NSError(
+          domain: "CFDeck", code: 409,
+          userInfo: [
+            NSLocalizedDescriptionKey: english
+              ? "Setting changed. Refresh and review again." : "设置已变化，请刷新后重新核对"
+          ])
+      }
+      if proposal.path.hasSuffix("/ssl"), !proposal.universal {
+        let base = String(proposal.path.dropLast(3))
+        let automation =
+          try await sslResult(api, "GET", base + "ssl_automatic_mode") as? [String: Any]
+        guard automation?["value"] as? String == "custom" else {
+          throw NSError(
+            domain: "CFDeck", code: 409,
+            userInfo: [
+              NSLocalizedDescriptionKey: english
+                ? "Switch to Custom mode before changing the encryption level." : "请先切换到自定义模式"
+            ])
+        }
+      }
+      _ = try await sslResult(api, "PATCH", proposal.path, body: proposal.body)
+      let after = try await sslResult(api, "GET", proposal.path) as? [String: Any] ?? [:]
+      guard
+        proposal.body.allSatisfy({
+          String(describing: after[$0.key] ?? "") == String(describing: $0.value)
+        })
+      else {
+        throw NSError(
+          domain: "CFDeck", code: 1,
+          userInfo: [
+            NSLocalizedDescriptionKey: english
+              ? "Change not confirmed. Refresh before retrying." : "尚未确认修改成功，请刷新后再决定是否重试"
+          ])
+      }
+      await refresh()
+      dismiss()
+    } catch { self.error = error.localizedDescription }
+  }
+}

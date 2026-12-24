@@ -1,0 +1,325 @@
+import Foundation
+
+struct Zone: Identifiable, Codable, Hashable, Sendable {
+  let id, name: String
+  let status: String?
+}
+
+enum Product: String, CaseIterable, Codable, Identifiable, Sendable {
+  case domains = "DNS · SSL/TLS"
+  case registrar = "Registrar"
+  case redirects = "Bulk Redirects"
+  case tunnel = "Tunnel"
+  case access = "Access"
+  case r2 = "R2"
+  case email = "Email Routing"
+  case workers = "Workers"
+  case pages = "Pages"
+  case gateway = "AI Gateway"
+  case inference = "Workers AI"
+  var id: String { rawValue }
+}
+
+struct Token: Codable, Identifiable, Equatable, Sendable {
+  var id = UUID()
+  var label = ""
+  var secret = ""
+  var writes = false
+  var products = Set<Product>()
+  var isDefault = true
+  var allFeatures = true
+  func covers(_ product: Product) -> Bool {
+    (isDefault && allFeatures) || products.contains(product)
+  }
+}
+
+enum Integration: String, Identifiable, Codable, CaseIterable, Sendable {
+  case r2 = "R2 S3"
+  case tailscale = "Tailscale"
+  case headscale = "Headscale"
+  case pangolin = "Pangolin"
+  case resend = "Resend"
+  var id: String { rawValue }
+}
+
+struct Connection: Codable, Equatable, Sendable {
+  var secret = ""
+  var resource = ""
+  var origin = ""
+  var accessKey = ""
+  var observe = ""
+  var schedule = ""
+  var writes = false
+}
+
+struct Account: Codable, Identifiable, Equatable, Sendable {
+  var id = UUID()
+  var label = ""
+  var accountID = ""
+  var tokens = [Token]()
+  var connections = [Integration: Connection]()
+  var proxy = ""
+
+  func token(for product: Product) -> Token? {
+    tokens.first { !$0.isDefault && $0.covers(product) }
+      ?? tokens.first { $0.isDefault && $0.covers(product) }
+  }
+
+  func api(_ product: Product) -> API? {
+    guard let key = token(for: product) else { return nil }
+    return API(accountID: accountID, secret: key.secret, allowWrites: key.writes, proxy: proxy)
+  }
+
+  func integration(_ kind: Integration) -> API? {
+    guard let c = connections[kind] else { return nil }
+    let base: String
+    switch kind {
+    case .r2: return nil
+    case .tailscale: base = "https://api.tailscale.com/api/v2"
+    case .headscale: base = c.origin + "/api/v1"
+    case .pangolin: base = c.origin + "/v1"
+    case .resend: base = "https://api.resend.com"
+    }
+    return API(
+      accountID: accountID, secret: c.secret, allowWrites: c.writes, proxy: proxy, base: base,
+      connection: c)
+  }
+
+  func validate() throws {
+    guard !label.trimmed.isEmpty,
+      accountID.range(of: #"^[a-fA-F0-9]{32}$"#, options: .regularExpression) != nil
+    else { throw DeckError("请输入名称和 32 位账户 ID", "Enter a name and a 32-digit account ID") }
+    var used = Set<Product>()
+    guard tokens.filter(\.isDefault).count <= 1 else {
+      throw DeckError("只能设置一个默认 Token", "Choose one default token")
+    }
+    for key in tokens {
+      guard !key.secret.trimmed.isEmpty, !key.secret.contains(where: \.isWhitespace),
+        (key.isDefault && key.allFeatures) || !key.products.isEmpty
+      else {
+        throw DeckError("请输入 Token 并选择功能", "Enter a token and select its features")
+      }
+      if !key.isDefault {
+        guard used.isDisjoint(with: key.products) else {
+          throw DeckError("同一功能只能指定一个专用 Token", "A feature can only have one dedicated token")
+        }
+        used.formUnion(key.products)
+      }
+    }
+    for (kind, config) in connections {
+      if [.headscale, .pangolin].contains(kind) || (kind == .r2 && !config.origin.isEmpty) {
+        guard API.isOrigin(config.origin) else {
+          throw DeckError("请填写有效的 HTTPS 源地址", "Enter an HTTPS origin without a path")
+        }
+      }
+      if config.secret.isEmpty
+        && !(kind == .resend && (!config.observe.isEmpty || !config.schedule.isEmpty))
+      {
+        throw DeckError("请填写密钥", "Enter a key")
+      }
+      guard
+        (kind != .r2 || !config.accessKey.isEmpty)
+          && (kind != .pangolin || !config.resource.isEmpty)
+      else {
+        throw DeckError("缺少凭证标识或组织 ID", "Enter the access key ID or organization ID")
+      }
+    }
+    _ = try API.configuration(proxy)
+  }
+}
+
+struct Workspace: Codable, Equatable, Sendable {
+  var accounts = [Account]()
+  var selected: UUID?
+  var importedFrom: String?
+  var active: Account? { accounts.first { $0.id == selected } ?? accounts.first }
+}
+
+struct DeckError: LocalizedError, Sendable {
+  let zh, en: String
+  let status: Int?
+  init(_ zh: String, _ en: String, status: Int? = nil) {
+    self.zh = zh
+    self.en = en
+    self.status = status
+  }
+  var errorDescription: String? {
+    UserDefaults.standard.string(forKey: "language") == "en" ? en : zh
+  }
+  static let unexpected = DeckError("响应格式异常，请刷新", "Unexpected response. Refresh and try again.")
+  static let conflict = DeckError("资源已更改，请刷新后再操作", "This resource changed. Refresh before editing.")
+  static let denied = DeckError(
+    "此凭证只读，请先在账户设置中允许修改", "Read-only credential. Enable changes in account settings.")
+}
+
+extension String {
+  var trimmed: String { trimmingCharacters(in: .whitespacesAndNewlines) }
+  var segment: String {
+    addingPercentEncoding(
+      withAllowedCharacters: CharacterSet(
+        charactersIn: "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-._~")) ?? ""
+  }
+}
+
+final class NoRedirect: NSObject, URLSessionTaskDelegate, Sendable {
+  static let shared = NoRedirect()
+  func urlSession(
+    _ session: URLSession, task: URLSessionTask,
+    willPerformHTTPRedirection response: HTTPURLResponse,
+    newRequest request: URLRequest, completionHandler: @escaping (URLRequest?) -> Void
+  ) {
+    completionHandler(nil)
+  }
+}
+
+struct API: Sendable {
+  let accountID, secret: String
+  let allowWrites: Bool
+  var proxy = ""
+  var base = "https://api.cloudflare.com/client/v4"
+  var connection: Connection?
+  #if SWIFT_PACKAGE
+    var testReply: (@Sendable (URLRequest) async throws -> (Data, Int))?
+  #endif
+  var root: String { "/accounts/\(accountID)" }
+
+  static func isOrigin(_ value: String) -> Bool {
+    guard let u = URLComponents(string: value) else { return false }
+    return u.scheme == "https" && u.host?.isEmpty == false && u.user == nil && u.password == nil
+      && u.query == nil && u.fragment == nil && u.path.isEmpty
+  }
+
+  static func configuration(_ proxy: String) throws -> URLSessionConfiguration {
+    let config = URLSessionConfiguration.ephemeral
+    config.timeoutIntervalForRequest = 30
+    config.httpShouldSetCookies = false
+    config.urlCredentialStorage = nil
+    config.urlCache = nil
+    if !proxy.isEmpty {
+      guard let u = URLComponents(string: proxy), let host = u.host, !host.isEmpty,
+        let port = u.port, (1...65535).contains(port), let scheme = u.scheme,
+        ["http", "socks5"].contains(scheme),
+        u.user == nil, u.password == nil, u.path.isEmpty, u.query == nil, u.fragment == nil
+      else {
+        throw DeckError(
+          "代理格式应为 http://主机:端口 或 socks5://主机:端口", "Use http://host:port or socks5://host:port")
+      }
+      config.connectionProxyDictionary =
+        scheme == "socks5"
+        ? ["SOCKSEnable": 1, "SOCKSProxy": host, "SOCKSPort": port]
+        : [
+          "HTTPEnable": 1, "HTTPProxy": host, "HTTPPort": port, "HTTPSEnable": 1,
+          "HTTPSProxy": host, "HTTPSPort": port,
+        ]
+    }
+    return config
+  }
+
+  func build(
+    _ method: String, _ path: String, query: [String: String] = [:], body: Data? = nil,
+    contentType: String = "application/json", purpose: String = "", analytics: Bool = false
+  ) throws -> URLRequest {
+    guard method == "GET" || allowWrites || (analytics && method == "POST" && path == "/graphql")
+    else { throw DeckError.denied }
+    guard path.hasPrefix("/"), !path.hasPrefix("//"), !path.contains("?"), !path.contains("#"),
+      !path.split(separator: "/").contains(where: {
+        ["..", "."].contains(String($0).removingPercentEncoding ?? "")
+      }),
+      var parts = URLComponents(string: base + path), parts.scheme == "https", parts.host != nil,
+      parts.user == nil
+    else { throw DeckError.unexpected }
+    var params = query
+    if method == "GET" && connection == nil && path == "/zones" { params["account.id"] = accountID }
+    if !params.isEmpty {
+      parts.queryItems = params.sorted(by: { $0.key < $1.key }).map {
+        URLQueryItem(name: $0.key, value: $0.value)
+      }
+    }
+    parts.percentEncodedQuery = parts.percentEncodedQuery?.replacingOccurrences(
+      of: "+", with: "%2B")
+    guard let url = parts.url else { throw DeckError.unexpected }
+    var credential = secret
+    if let c = connection, base == "https://api.resend.com" {
+      if purpose == "observe" { credential = c.observe.isEmpty ? c.schedule : c.observe }
+      if purpose == "schedule" { credential = c.schedule }
+    }
+    guard !credential.isEmpty, credential.rangeOfCharacter(from: .newlines) == nil else {
+      throw DeckError("请先配置对应的 API 密钥", "Configure a key for this action first")
+    }
+    var req = URLRequest(url: url)
+    req.httpMethod = method
+    req.httpBody = body
+    if body != nil { req.setValue(contentType, forHTTPHeaderField: "Content-Type") }
+    req.setValue("Bearer " + credential, forHTTPHeaderField: "Authorization")
+    req.setValue("CFDeck/0.0.1", forHTTPHeaderField: "User-Agent")
+    return req
+  }
+
+  func request(
+    _ method: String, _ path: String, query: [String: String] = [:], body: Data? = nil,
+    contentType: String = "application/json", purpose: String = ""
+  ) async throws -> Data {
+    try await send(
+      build(method, path, query: query, body: body, contentType: contentType, purpose: purpose))
+  }
+
+  func send(_ req: URLRequest) async throws -> Data {
+    #if SWIFT_PACKAGE
+      if let testReply {
+        let (data, status) = try await testReply(req)
+        return try validate(data, status: status)
+      }
+    #elseif DEBUG
+      if ProcessInfo.processInfo.arguments.contains("-UITesting") {
+        return try await TestTransport.shared.reply(req, accountID: accountID)
+      }
+    #endif
+    let session = URLSession(configuration: try Self.configuration(proxy))
+    defer { session.finishTasksAndInvalidate() }
+    let (data, response) = try await session.data(for: req, delegate: NoRedirect.shared)
+    guard let http = response as? HTTPURLResponse else { throw DeckError.unexpected }
+    return try validate(data, status: http.statusCode)
+  }
+
+  func validate(_ data: Data, status: Int) throws -> Data {
+    let object = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any]
+    let errors = object?["errors"] as? [[String: Any]]
+    if !(200...299).contains(status) || object?["success"] as? Bool == false
+      || (connection == nil && errors?.isEmpty == false)
+    {
+      let code = (errors?.first?["code"] as? NSNumber)?.stringValue ?? String(status)
+      let msg = (errors?.first?["message"] ?? object?["message"]) as? String
+      var detail = msg ?? HTTPURLResponse.localizedString(forStatusCode: status)
+      let credentials = [
+        secret, connection?.secret, connection?.observe, connection?.schedule,
+        connection?.accessKey,
+      ]
+      for key in credentials.compactMap({ $0 }).sorted(by: { $0.count > $1.count })
+      where !key.isEmpty {
+        detail = detail.replacingOccurrences(of: key, with: "•••")
+      }
+      detail = String(detail.prefix(200))
+      switch status {
+      case 401, 403:
+        throw DeckError(
+          "授权失败（\(code)），请检查 Token、账户和资源范围",
+          "Access denied (\(code)). Check credentials and scope.", status: status)
+      case 429: throw DeckError("请求过于频繁，请稍后重试", "Rate limit reached. Retry later.", status: status)
+      default: throw DeckError("\(code) · \(detail)", "\(code) · \(detail)", status: status)
+      }
+    }
+    return data
+  }
+
+  func verify() async throws {
+    let result: Data
+    do { result = try await request("GET", "/user/tokens/verify") } catch let error as DeckError
+      where [400, 401, 403, 404].contains(error.status ?? 0)
+    {
+      result = try await request("GET", root + "/tokens/verify")
+    }
+    guard try JSON(data: result)["result"]["status"].string == "active" else {
+      throw DeckError("Token 未激活，请检查有效期", "Token inactive. Check its expiration.")
+    }
+  }
+}

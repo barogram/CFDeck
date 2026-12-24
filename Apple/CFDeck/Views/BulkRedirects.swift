@@ -1,0 +1,352 @@
+import SwiftUI
+
+struct BulkRedirects: View {
+  let api: API
+  let accountID: String
+  @Environment(\.locale) private var locale
+  @State private var lists: [TNItem] = []
+  @State private var name = ""
+  @State private var description = ""
+  @State private var adding = false
+  @State private var error: String?
+  private var base: String { "/accounts/\(accountID)/rules/lists" }
+  private func t(_ zh: String, _ en: String) -> String {
+    locale.language.languageCode?.identifier == "en" ? en : zh
+  }
+  var body: some View {
+    List {
+      if let error { Text(error).foregroundStyle(.orange) }
+      ForEach(lists) { list in
+        NavigationLink {
+          BRDetail(api: api, accountID: accountID, list: list)
+        } label: {
+          VStack(alignment: .leading) {
+            Text(list.name).font(.headline)
+            Text(list.value["description"] as? String ?? "").font(.caption).foregroundStyle(
+              .secondary)
+          }
+        }
+      }
+    }.navigationTitle(t("批量重定向", "Bulk Redirects"))
+      .task { await load() }.refreshable { await load() }
+      .toolbar {
+        Button {
+          adding = true
+        } label: {
+          Image(systemName: "plus")
+        }.disabled(!api.allowWrites)
+      }
+      .alert(t("创建重定向列表", "Create redirect list"), isPresented: $adding) {
+        TextField(
+          t("列表名称（小写字母、数字、下划线）", "Name (lowercase letters, digits, underscores)"), text: $name)
+        TextField(t("描述", "Description"), text: $description)
+        Button(t("创建", "Create")) { Task { await create() } }
+        Button(t("取消", "Cancel"), role: .cancel) {}
+      }
+  }
+  private func load() async {
+    do {
+      lists = try await tnList(api, path: base).filter { $0.value["kind"] as? String == "redirect" }
+      error = nil
+    } catch { self.error = error.localizedDescription }
+  }
+  private func create() async {
+    do {
+      guard api.allowWrites, name.range(of: "^[a-z0-9_]+$", options: .regularExpression) != nil
+      else { throw TNError(message: "Invalid list name") }
+      _ = try await api.request(
+        "POST", base,
+        body: TNJSON.data(["name": name, "description": description, "kind": "redirect"]))
+      name = ""
+      description = ""
+      await load()
+    } catch { self.error = error.localizedDescription }
+  }
+}
+struct BRDetail: View {
+  let api: API
+  let accountID: String
+  let list: TNItem
+  @Environment(\.dismiss) private var dismiss
+  @Environment(\.locale) private var locale
+  @State private var rows: [[String: Any]] = []
+  @State private var description = ""
+  @State private var error: String?
+  @State private var busy = false
+  @State private var adding = false
+  @State private var editor: Int?
+  @State private var itemText = "{}"
+  @State private var removeIndex: Int?
+  @State private var deleteList = false
+  @State private var showEditor = false
+  @State private var ruleset: [String: Any]?
+  @State private var pendingRule: String?
+  private var base: String { "/accounts/\(accountID)" }
+  private var path: String { base + "/rules/lists/" + list.id }
+  private var rule: [String: Any]? {
+    (ruleset?["rules"] as? [[String: Any]])?.first { $0["ref"] as? String == "cfdeck_" + list.id }
+  }
+  private func t(_ zh: String, _ en: String) -> String {
+    locale.language.languageCode?.identifier == "en" ? en : zh
+  }
+  var body: some View {
+    List {
+      if let error { Text(error).foregroundStyle(.orange).textSelection(.enabled) }
+      if busy { ProgressView() }
+      Section(t("列表", "List")) {
+        LabeledContent(t("名称", "Name"), value: list.name)
+        TextField(t("描述", "Description"), text: $description)
+        Button(t("保存描述", "Save description")) { Task { await updateDescription() } }.disabled(
+          !api.allowWrites || busy)
+      }
+      Section(t("流量规则", "Traffic rule")) {
+        if let rule {
+          Text(rule["enabled"] as? Bool == true ? t("已启用", "Enabled") : t("已暂停", "Paused"))
+          Button(t("切换启用状态…", "Toggle rule…")) { pendingRule = "toggle" }
+          Button(t("解除规则绑定…", "Detach rule…"), role: .destructive) { pendingRule = "detach" }
+        } else {
+          Text(t("此列表未绑定 CFDeck 规则", "No CFDeck rule is attached"))
+          Button(t("绑定并启用规则…", "Attach and enable rule…")) { pendingRule = "attach" }
+        }
+      }.disabled(!api.allowWrites || busy)
+      Section(t("重定向条目", "Redirect entries")) {
+        ForEach(Array(rows.enumerated()), id: \.offset) { index, row in
+          Button {
+            editor = index
+            itemText = TNJSON.pretty(row.filter { $0.key == "redirect" || $0.key == "comment" })
+            showEditor = true
+          } label: {
+            let redirect = row["redirect"] as? [String: Any] ?? [:]
+            VStack(alignment: .leading) {
+              Text(redirect["source_url"] as? String ?? "").font(.headline)
+              Text("→ " + (redirect["target_url"] as? String ?? "")).font(.caption)
+            }
+          }.swipeActions {
+            Button(t("删除", "Delete"), role: .destructive) { removeIndex = index }.disabled(
+              !api.allowWrites || busy)
+          }
+        }
+        Button(t("添加条目…", "Add entry…")) {
+          editor = nil
+          itemText =
+            "{\"redirect\":{\"source_url\":\"https://example.com/old\",\"target_url\":\"https://example.com/new\",\"status_code\":301,\"include_subdomains\":false,\"subpath_matching\":false,\"preserve_query_string\":true,\"preserve_path_suffix\":false}}"
+          showEditor = true
+        }.disabled(!api.allowWrites || busy)
+      }
+      Button(t("删除列表…", "Delete list…"), role: .destructive) { deleteList = true }.disabled(
+        !api.allowWrites || busy)
+    }.navigationTitle(list.name).task { await load() }.refreshable { await load() }
+      .sheet(isPresented: $showEditor) {
+        NavigationStack {
+          Form {
+            Text(
+              t(
+                "编辑 redirect 字段；source_url、target_url、status_code 为核心设置",
+                "Edit redirect fields including source_url, target_url and status_code"))
+            TextEditor(text: $itemText).font(.body.monospaced()).frame(minHeight: 350)
+          }.navigationTitle(t("重定向", "Redirect"))
+            .toolbar {
+              ToolbarItem(placement: .cancellationAction) {
+                Button(t("取消", "Cancel")) { showEditor = false }
+              }
+              ToolbarItem(placement: .confirmationAction) {
+                Button(t("保存", "Save")) { Task { await saveItem() } }.disabled(
+                  busy || !api.allowWrites)
+              }
+            }
+        }
+      }
+      .confirmationDialog(
+        t("删除此条目？", "Delete entry?"),
+        isPresented: Binding(get: { removeIndex != nil }, set: { if !$0 { removeIndex = nil } })
+      ) {
+        if let index = removeIndex {
+          Button(t("删除", "Delete"), role: .destructive) {
+            Task {
+              var next = rows
+              next.remove(at: index)
+              await replace(next)
+            }
+          }
+        }
+      }
+      .confirmationDialog(t("删除列表？", "Delete list?"), isPresented: $deleteList) {
+        Button(t("删除", "Delete"), role: .destructive) { Task { await removeList() } }
+      } message: {
+        Text(t("请先解除规则绑定", "Detach associated rules first"))
+      }
+      .confirmationDialog(
+        t("更改重定向规则？", "Change redirect rule?"),
+        isPresented: Binding(get: { pendingRule != nil }, set: { if !$0 { pendingRule = nil } })
+      ) {
+        if let action = pendingRule {
+          Button(t("应用更改", "Apply changes"), role: action == "detach" ? .destructive : nil) {
+            Task { await changeRule(action) }
+          }
+        }
+      } message: {
+        Text(t("操作会改变进入此列表的流量", "This changes traffic routing for the list"))
+      }
+  }
+  private func items() async throws -> [[String: Any]] {
+    var all: [[String: Any]] = []
+    var cursor = ""
+    var seen: Set<String> = []
+    while true {
+      var query = ["per_page": "500"]
+      if !cursor.isEmpty { query["cursor"] = cursor }
+      let root = try TNJSON.root(await api.request("GET", path + "/items", query: query))
+      guard let result = root["result"] as? [[String: Any]] else {
+        throw TNError(message: "Invalid list items")
+      }
+      all += result
+      cursor =
+        ((root["result_info"] as? [String: Any])?["cursors"] as? [String: String])?["after"] ?? ""
+      if cursor.isEmpty { return all }
+      guard seen.insert(cursor).inserted else {
+        throw TNError(message: "Pagination did not advance")
+      }
+    }
+  }
+  private func entrypoint() async throws -> [String: Any]? {
+    do {
+      return try TNJSON.result(
+        await api.request("GET", base + "/rulesets/phases/http_request_redirect/entrypoint"))
+    } catch {
+      // Only a genuine not-found can be treated as an absent ruleset.
+      if (error as? DeckError)?.status == 404 { return nil }
+      throw error
+    }
+  }
+  private func load() async {
+    do {
+      rows = try await items()
+      let metadata = try TNJSON.result(await api.request("GET", path))
+      description = metadata["description"] as? String ?? ""
+      ruleset = try await entrypoint()
+      error = nil
+    } catch { self.error = error.localizedDescription }
+  }
+  private func updateDescription() async {
+    do {
+      guard api.allowWrites else { throw TNError(message: "Read only") }
+      _ = try await api.request("PUT", path, body: TNJSON.data(["description": description]))
+      await load()
+    } catch { self.error = error.localizedDescription }
+  }
+  private func saveItem() async {
+    do {
+      guard let raw = itemText.data(using: .utf8),
+        let object = try JSONSerialization.jsonObject(with: raw) as? [String: Any],
+        let redirect = object["redirect"] as? [String: Any],
+        let source = redirect["source_url"] as? String, !source.isEmpty,
+        let target = redirect["target_url"] as? String,
+        URL(string: target)?.scheme?.hasPrefix("http") == true
+      else { throw TNError(message: t("重定向 URL 无效", "Invalid redirect URLs")) }
+      var next = rows
+      if let editor { next[editor] = object } else { next.append(object) }
+      await replace(next)
+      if error == nil { showEditor = false }
+    } catch { self.error = error.localizedDescription }
+  }
+  private func replace(_ next: [[String: Any]]) async {
+    busy = true
+    error = nil
+    defer { busy = false }
+    do {
+      guard api.allowWrites, rows.count <= 500, next.count <= 500 else {
+        throw TNError(message: t("最多编辑 500 条记录", "Editing is limited to 500 entries"))
+      }
+      let latest = try await items()
+      guard NSArray(array: latest).isEqual(to: rows) else {
+        throw TNError(message: t("列表已变化，请刷新", "List changed. Refresh first"))
+      }
+      let known: Set<String> = ["id", "created_on", "modified_on", "redirect", "comment"]
+      guard (rows + next).allSatisfy({ Set($0.keys).isSubset(of: known) }) else {
+        throw TNError(message: "Unknown list item fields. Edit in Cloudflare to preserve them")
+      }
+      let values = next.map { $0.filter { $0.key == "redirect" || $0.key == "comment" } }
+      let result = try TNJSON.result(
+        await api.request("PUT", path + "/items", body: TNJSON.data(values)))
+      guard let operation = result["operation_id"] as? String else {
+        throw TNError(message: "Operation was not confirmed. Refresh before retrying")
+      }
+      try await wait(operation)
+      await load()
+    } catch { self.error = error.localizedDescription }
+  }
+  private func wait(_ operation: String) async throws {
+    for _ in 0..<60 {
+      let result = try TNJSON.result(
+        await api.request("GET", base + "/rules/lists/bulk_operations/" + operation))
+      let status = result["status"] as? String ?? ""
+      if status == "completed" { return }
+      if status == "failed" { throw TNError(message: TNJSON.pretty(result)) }
+      try await Task.sleep(for: .seconds(1))
+    }
+    throw TNError(message: "Operation is still pending. Refresh before retrying")
+  }
+  private func removeList() async {
+    do {
+      guard api.allowWrites else { throw TNError(message: "Read only") }
+      let set = try await entrypoint()
+      let rules = set?["rules"] as? [[String: Any]] ?? []
+      guard
+        !rules.contains(where: {
+          (($0["action_parameters"] as? [String: Any])?["from_list"] as? [String: Any])?["name"]
+            as? String == list.name
+        })
+      else { throw TNError(message: t("列表仍被规则引用", "List is still referenced by a rule")) }
+      _ = try await api.request("DELETE", path)
+      dismiss()
+    } catch { self.error = error.localizedDescription }
+  }
+  private func changeRule(_ action: String) async {
+    busy = true
+    defer { busy = false }
+    do {
+      guard api.allowWrites else { throw TNError(message: "Read only") }
+      let latest = try await entrypoint()
+      guard TNJSON.equal(latest ?? [:], ruleset ?? [:]) else {
+        throw TNError(message: t("规则已变化，请刷新", "Rules changed. Refresh first"))
+      }
+      let reference = "cfdeck_" + list.id
+      let definition: [String: Any] = [
+        "ref": reference, "description": "CFDeck " + list.name, "enabled": true,
+        "action": "redirect",
+        "expression": "http.request.full_uri in $" + list.name,
+        "action_parameters": ["from_list": ["name": list.name, "key": "http.request.full_uri"]],
+      ]
+      if action == "attach" {
+        if let id = latest?["id"] as? String {
+          _ = try await api.request(
+            "POST", base + "/rulesets/" + id + "/rules", body: TNJSON.data(definition))
+        } else {
+          _ = try await api.request(
+            "POST", base + "/rulesets",
+            body: TNJSON.data([
+              "name": "CFDeck redirects", "kind": "root", "phase": "http_request_redirect",
+              "rules": [definition],
+            ]))
+        }
+      } else {
+        guard let setID = latest?["id"] as? String, let rule, let ruleID = rule["id"] as? String,
+          rule["action"] as? String == "redirect",
+          rule["expression"] as? String == definition["expression"] as? String,
+          TNJSON.equal(
+            rule["action_parameters"] as? [String: Any] ?? [:],
+            definition["action_parameters"] as? [String: Any] ?? [:])
+        else { throw TNError(message: "Only unmodified CFDeck rules can be changed") }
+        let rulePath = base + "/rulesets/" + setID + "/rules/" + ruleID
+        if action == "detach" {
+          _ = try await api.request("DELETE", rulePath)
+        } else {
+          var body = definition
+          body["enabled"] = !(rule["enabled"] as? Bool ?? false)
+          _ = try await api.request("PATCH", rulePath, body: TNJSON.data(body))
+        }
+      }
+      await load()
+    } catch { self.error = error.localizedDescription }
+  }
+}
