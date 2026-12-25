@@ -28,6 +28,7 @@ struct BulkRedirects: View {
         }
       }
     }.navigationTitle(t("批量重定向", "Bulk Redirects"))
+      .navigationSubtitle(t("账户级网址跳转规则", "Account URL redirects"))
       .task { await load() }.refreshable { await load() }
       .toolbar {
         Button {

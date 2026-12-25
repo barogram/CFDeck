@@ -15,7 +15,7 @@ struct DNSBrowser: View {
   @State private var pendingSearch = false
   @State private var message: String?
   @State private var editor: DNSHit?
-  @State private var adding = false
+  @State private var adding: Zone?
   @State private var deleting: DNSHit?
   @State private var selection: Set<String> = []
   @State private var batchDelete = false
@@ -29,44 +29,143 @@ struct DNSBrowser: View {
     guard let proxyFilter else { return hits }
     return hits.filter { $0.record.proxyStatus == proxyFilter }
   }
-  var body: some View {
-    let results = visibleHits
-    List {
-      Section {
-        HStack {
-          Image(systemName: "magnifyingglass").foregroundStyle(.secondary)
-          TextField(text("搜索名称或内容", "Search name or content"), text: $search)
-            .textInputAutocapitalization(.never).autocorrectionDisabled().submitLabel(.search)
-            .accessibilityIdentifier("dnsSearch").onSubmit { Task { await load() } }
-          if !search.isEmpty {
-            Button {
-              search = ""
-              Task { await load() }
-            } label: {
-              Image(systemName: "xmark.circle.fill")
-            }
-            .buttonStyle(.borderless).foregroundStyle(.secondary).accessibilityLabel(
-              text("清除", "Clear"))
+  @Environment(\.dynamicTypeSize) private var typeSize
+  @State private var filterWidth: CGFloat = 0
+  @State private var lookup: DNSHit?
+
+  private func filterLabel(_ title: String, _ value: String, active: Bool) -> some View {
+    HStack(spacing: 6) {
+      VStack(alignment: .leading, spacing: 3) {
+        Text(title).font(.caption).foregroundStyle(.secondary)
+        Text(value).font(.subheadline.weight(.medium)).lineLimit(1).truncationMode(.middle)
+      }
+      Spacer(minLength: 0)
+      Image(systemName: "chevron.up.chevron.down").font(.caption2.bold())
+        .foregroundStyle(active ? Color.orange : .secondary)
+    }.padding(.horizontal, 12).padding(.vertical, 6).frame(maxWidth: .infinity, minHeight: 50)
+      .background((active ? Color.orange : .secondary).opacity(0.09), in: .rect(cornerRadius: 14))
+      .contentShape(.rect)
+  }
+
+  private var filters: some View {
+    let wide = filterWidth >= (zone == nil ? 775 : 545) && !typeSize.isAccessibilitySize
+    let stacked = filterWidth < 285 || typeSize.isAccessibilitySize
+    let layout = wide ? AnyLayout(HStackLayout(spacing: 10)) : AnyLayout(VStackLayout(spacing: 10))
+    let pair = stacked ? AnyLayout(VStackLayout(spacing: 10)) : AnyLayout(HStackLayout(spacing: 10))
+    return layout {
+      HStack {
+        Image(systemName: "magnifyingglass").foregroundStyle(.secondary)
+        TextField(text("搜索名称或内容", "Search name or content"), text: $search)
+          .textFieldStyle(.plain)
+          .textInputAutocapitalization(.never).autocorrectionDisabled().submitLabel(.search)
+          .accessibilityIdentifier("dnsSearch").onSubmit { Task { await load() } }
+        if !search.isEmpty {
+          Button {
+            search = ""
+            Task { await load() }
+          } label: {
+            Image(systemName: "xmark.circle.fill")
           }
+          .buttonStyle(.borderless).foregroundStyle(.secondary).accessibilityLabel(
+            text("清除", "Clear"))
         }
-        if zone == nil {
+      }.padding(.horizontal, 12).frame(minHeight: wide ? 50 : 44)
+        .background(.secondary.opacity(0.09), in: .rect(cornerRadius: 14))
+      if zone == nil {
+        Menu {
           Picker(text("域名", "Domain"), selection: $selectedZone) {
             Text(text("全部域名", "All domains")).tag("")
             ForEach(zones) { Text($0.name).tag($0.id) }
-          }.onChange(of: selectedZone) { _, _ in Task { await load() } }
+          }
+        } label: {
+          filterLabel(
+            text("域名", "Domain"), activeZone?.name ?? text("全部域名", "All domains"),
+            active: activeZone != nil)
         }
-        Picker(text("类型", "Type"), selection: $kind) {
-          Text(text("全部类型", "All types")).tag("")
-          ForEach(DNSRules.types, id: \.self) { Text($0).tag($0) }
-        }.onChange(of: kind) { _, _ in Task { await load() } }
-        Picker(text("代理状态", "Proxy status"), selection: $proxyFilter) {
-          Text(text("全部", "All")).tag(nil as Bool?)
-          Text(text("已代理", "Proxied")).tag(true as Bool?)
-          Text(text("仅 DNS", "DNS only")).tag(false as Bool?)
+        .accessibilityIdentifier("dnsDomainFilter")
+        .onChange(of: selectedZone) {
+          selection.removeAll()
+          Task { await load() }
         }
-        .pickerStyle(.menu).accessibilityIdentifier("dnsProxyFilter")
-        .onChange(of: proxyFilter) { selection.removeAll() }
       }
+      pair {
+        Menu {
+          Picker(text("类型", "Type"), selection: $kind) {
+            Text(text("全部类型", "All types")).tag("")
+            ForEach(DNSRules.types, id: \.self) { Text($0).tag($0) }
+          }
+        } label: {
+          filterLabel(
+            text("类型", "Type"), kind.isEmpty ? text("全部类型", "All types") : kind,
+            active: !kind.isEmpty)
+        }.onChange(of: kind) {
+          selection.removeAll()
+          Task { await load() }
+        }
+        Menu {
+          Picker(text("代理状态", "Proxy status"), selection: $proxyFilter) {
+            Text(text("全部", "All")).tag(nil as Bool?)
+            Text(text("已代理", "Proxied")).tag(true as Bool?)
+            Text(text("仅 DNS", "DNS only")).tag(false as Bool?)
+          }
+        } label: {
+          let value = proxyFilter.map { $0 ? text("已代理", "Proxied") : text("仅 DNS", "DNS only") }
+          filterLabel(
+            text("代理状态", "Proxy status"), value ?? text("全部", "All"), active: proxyFilter != nil)
+        }
+        .accessibilityIdentifier("dnsProxyFilter")
+        .onChange(of: proxyFilter) { selection.removeAll() }
+      }.frame(width: wide ? min(420, max(290, filterWidth * 0.36)) : nil)
+    }
+    .menuIndicator(.hidden).buttonStyle(.plain)
+    .onGeometryChange(for: CGFloat.self) {
+      $0.size.width
+    } action: {
+      filterWidth = $0
+    }
+  }
+
+  @ViewBuilder private func recordInfo(_ record: DNSRecord) -> some View {
+    let content = record.content ?? record.data.map { String(describing: $0) } ?? ""
+    let ttl = record.ttl == 1 ? text("自动", "Auto") : String(record.ttl)
+    if filterWidth >= 690 && !typeSize.isAccessibilitySize {
+      HStack(spacing: 12) {
+        Text(record.type).font(.caption.monospaced().bold()).frame(width: 56)
+          .padding(.vertical, 5).background(.secondary.opacity(0.1), in: .rect(cornerRadius: 7))
+        Text(record.name).font(.body.weight(.medium)).lineLimit(2).truncationMode(.middle)
+          .frame(maxWidth: .infinity, alignment: .leading)
+        Text(content).font(.callout.monospaced()).foregroundStyle(.secondary).lineLimit(2)
+          .frame(maxWidth: .infinity, alignment: .leading)
+        Text("TTL \(ttl)").font(.caption.monospacedDigit()).frame(width: 80, alignment: .leading)
+        proxyStatus(record).frame(width: 98, alignment: .leading)
+      }.frame(minHeight: 36)
+    } else {
+      VStack(alignment: .leading, spacing: 5) {
+        HStack {
+          Text(record.type).font(.caption.monospaced()).foregroundStyle(.secondary)
+          Text(record.name).font(.headline).lineLimit(2).truncationMode(.middle)
+        }
+        Text(content).font(.callout.monospaced()).foregroundStyle(.secondary).lineLimit(2)
+        HStack {
+          Text("TTL \(ttl)").font(.caption.monospacedDigit())
+          proxyStatus(record)
+        }
+      }.frame(maxWidth: .infinity, alignment: .leading)
+    }
+  }
+
+  @ViewBuilder private func proxyStatus(_ record: DNSRecord) -> some View {
+    if record.proxyStatus == true {
+      Label(text("已代理", "Proxied"), systemImage: "cloud.fill").font(.caption)
+        .accessibilityIdentifier("recordProxied").foregroundStyle(.orange)
+    } else if record.proxyStatus == false {
+      Text(text("仅 DNS", "DNS only")).font(.caption).foregroundStyle(.secondary)
+    }
+  }
+  var body: some View {
+    let results = visibleHits
+    List {
+      Section { filters.listRowInsets(EdgeInsets()).listRowBackground(Color.clear) }
       if let message { Section { Text(message).foregroundStyle(.orange).textSelection(.enabled) } }
       if loading { ProgressView() }
       ForEach(results) { hit in
@@ -82,26 +181,9 @@ struct DNSBrowser: View {
               Image(systemName: selection.contains(hit.id) ? "checkmark.circle.fill" : "circle")
             }.buttonStyle(.plain)
           }
-          VStack(alignment: .leading, spacing: 5) {
-            HStack {
-              Text(hit.record.type).font(.caption.monospaced()).foregroundStyle(.secondary)
-              Text(hit.record.name).font(.headline).lineLimit(2)
-            }
-            Text(hit.record.content ?? hit.record.data.map { String(describing: $0) } ?? "")
-              .font(.callout.monospaced()).foregroundStyle(.secondary).lineLimit(2)
-            HStack {
-              Text(hit.record.ttl == 1 ? "TTL Auto" : "TTL \(hit.record.ttl)")
-              if hit.record.proxyStatus == true {
-                Label(text("已代理", "Proxied"), systemImage: "cloud.fill").accessibilityIdentifier(
-                  "recordProxied"
-                ).foregroundStyle(.orange)
-              } else if hit.record.proxyStatus == false {
-                Text(text("仅 DNS", "DNS only")).foregroundStyle(.secondary)
-              }
-            }.font(.caption)
-          }.onTapGesture { editor = hit }
-          Spacer()
+          recordInfo(hit.record).contentShape(.rect).onTapGesture { editor = hit }
           Menu {
+            Button(text("检查公开解析…", "Check public DNS…"), systemImage: "network") { lookup = hit }
             Button(text("编辑…", "Edit…"), systemImage: "pencil") { editor = hit }.disabled(
               !api.allowWrites)
             if hit.record.proxiable == true {
@@ -127,6 +209,13 @@ struct DNSBrowser: View {
     }
     .navigationTitle(zone?.name ?? text("DNS 记录", "DNS records"))
 
+    .navigationBarTitleDisplayMode(.inline)
+    .navigationSubtitle(
+      loading
+        ? text("正在查询…", "Searching…")
+        : text("\(results.count) 条记录", "\(results.count) records")
+          + (api.allowWrites ? "" : text(" · 只读", " · Read only"))
+    )
     .refreshable { await load() }
     .toolbar {
       ToolbarItemGroup(placement: .primaryAction) {
@@ -136,8 +225,14 @@ struct DNSBrowser: View {
           Image(systemName: "arrow.clockwise")
         }.disabled(loading)
         Menu {
-          Button(text("添加记录…", "Add record…"), systemImage: "plus") { adding = true }.disabled(
-            activeZone == nil || !api.allowWrites)
+          if let activeZone {
+            Button(text("添加记录…", "Add record…"), systemImage: "plus") { adding = activeZone }
+              .disabled(!api.allowWrites)
+          } else {
+            Menu(text("添加记录…", "Add record…"), systemImage: "plus") {
+              ForEach(zones) { target in Button(target.name) { adding = target } }
+            }.disabled(!api.allowWrites || zones.isEmpty)
+          }
           Button(text("导入 / 导出…", "Import / Export…"), systemImage: "arrow.up.arrow.down") {
             transfer = true
           }.disabled(activeZone == nil)
@@ -158,12 +253,13 @@ struct DNSBrowser: View {
         DNSEditor(api: api, zone: hit.zone, original: hit.record) { Task { await load() } }
       }
     }
-    .sheet(isPresented: $adding) {
-      if let activeZone {
-        NavigationStack {
-          DNSEditor(api: api, zone: activeZone, original: nil) { Task { await load() } }
-        }
+    .sheet(item: $adding) { target in
+      NavigationStack {
+        DNSEditor(api: api, zone: target, original: nil) { Task { await load() } }
       }
+    }
+    .sheet(item: $lookup) { hit in
+      PublicDNSCheck(name: hit.record.name, type: hit.record.type, proxy: api.proxy)
     }
     .sheet(isPresented: $transfer) {
       if let activeZone {
@@ -277,7 +373,8 @@ struct DNSBrowser: View {
       selection = []
       if !failures.isEmpty {
         message =
-          text("部分域名的 DNS 记录未能加载\n", "Could not load DNS records for some domains\n") + failures.joined(separator: "\n")
+          text("部分域名的 DNS 记录未能加载\n", "Could not load DNS records for some domains\n")
+          + failures.joined(separator: "\n")
       }
     } catch { message = error.localizedDescription }
   }

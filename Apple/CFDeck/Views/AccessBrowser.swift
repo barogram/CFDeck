@@ -20,6 +20,7 @@ struct AccessBrowser: View {
           title: t("可复用策略", "Reusable policies"))
       }
     }.navigationTitle("Cloudflare Access")
+      .navigationSubtitle(t("应用访问策略", "Application access policies"))
   }
 }
 struct ACCollection: View {

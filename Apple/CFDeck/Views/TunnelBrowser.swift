@@ -85,7 +85,8 @@ struct TunnelBrowser: View {
           ContentUnavailableView(t("没有隧道", "No tunnels"), systemImage: "network")
         }
       }
-    }.navigationTitle(t("Cloudflare Tunnel", "Cloudflare Tunnel")).searchable(text: $query)
+    }.navigationTitle(t("Cloudflare Tunnel", "Cloudflare Tunnel"))
+      .navigationSubtitle(t("连接、主机名与私网路由", "Connections, hostnames and routes")).searchable(text: $query)
       .refreshable { await load() }.task { await load() }
       .toolbar {
         Button {

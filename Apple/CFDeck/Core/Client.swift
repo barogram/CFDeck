@@ -1,4 +1,5 @@
 import Foundation
+import Network
 
 struct Zone: Identifiable, Codable, Hashable, Sendable {
   let id, name: String
@@ -61,6 +62,12 @@ struct Account: Codable, Identifiable, Equatable, Sendable {
   var tokens = [Token]()
   var connections = [Integration: Connection]()
   var proxy = ""
+  // 仅运行时注入，编辑账户时不能把应用代理写回单个账户。
+  var applicationProxy: String?
+  var effectiveProxy: String { applicationProxy ?? proxy }
+  private enum CodingKeys: String, CodingKey {
+    case id, label, accountID, tokens, connections, proxy
+  }
 
   func token(for product: Product) -> Token? {
     tokens.first { !$0.isDefault && $0.covers(product) }
@@ -69,7 +76,7 @@ struct Account: Codable, Identifiable, Equatable, Sendable {
 
   func api(_ product: Product) -> API? {
     guard let key = token(for: product) else { return nil }
-    return API(accountID: accountID, secret: key.secret, allowWrites: key.writes, proxy: proxy)
+    return API(accountID: accountID, secret: key.secret, allowWrites: key.writes, proxy: effectiveProxy)
   }
 
   func integration(_ kind: Integration) -> API? {
@@ -83,7 +90,7 @@ struct Account: Codable, Identifiable, Equatable, Sendable {
     case .resend: base = "https://api.resend.com"
     }
     return API(
-      accountID: accountID, secret: c.secret, allowWrites: c.writes, proxy: proxy, base: base,
+      accountID: accountID, secret: c.secret, allowWrites: c.writes, proxy: effectiveProxy, base: base,
       connection: c)
   }
 
@@ -134,7 +141,14 @@ struct Workspace: Codable, Equatable, Sendable {
   var accounts = [Account]()
   var selected: UUID?
   var importedFrom: String?
-  var active: Account? { accounts.first { $0.id == selected } ?? accounts.first }
+  var appProxy: AppProxy?
+  var active: Account? { (accounts.first { $0.id == selected } ?? accounts.first).map(routed) }
+
+  func routed(_ source: Account) -> Account {
+    var account = source
+    account.applicationProxy = appProxy?.enabled == true ? appProxy?.address : nil
+    return account
+  }
 }
 
 struct DeckError: LocalizedError, Sendable {
@@ -206,13 +220,15 @@ struct API: Sendable {
         throw DeckError(
           "代理格式应为 http://主机:端口 或 socks5://主机:端口", "Use http://host:port or socks5://host:port")
       }
-      config.connectionProxyDictionary =
-        scheme == "socks5"
-        ? ["SOCKSEnable": 1, "SOCKSProxy": host, "SOCKSPort": port]
-        : [
-          "HTTPEnable": 1, "HTTPProxy": host, "HTTPPort": port, "HTTPSEnable": 1,
-          "HTTPSProxy": host, "HTTPSPort": port,
-        ]
+      let plainHost = host.hasPrefix("[") && host.hasSuffix("]") ? String(host.dropFirst().dropLast()) : host
+      guard let number = NWEndpoint.Port(rawValue: UInt16(port)), AppProxy.validHost(plainHost) else {
+        throw DeckError("请检查代理主机和端口", "Check the proxy host and port")
+      }
+      let endpoint = NWEndpoint.hostPort(host: NWEndpoint.Host(plainHost), port: number)
+      var route = scheme == "socks5" ? ProxyConfiguration(socksv5Proxy: endpoint)
+        : ProxyConfiguration(httpCONNECTProxy: endpoint)
+      route.allowFailover = false
+      config.proxyConfigurations = [route]
     }
     return config
   }
@@ -253,7 +269,7 @@ struct API: Sendable {
     req.httpBody = body
     if body != nil { req.setValue(contentType, forHTTPHeaderField: "Content-Type") }
     req.setValue("Bearer " + credential, forHTTPHeaderField: "Authorization")
-    req.setValue("CFDeck/0.0.4", forHTTPHeaderField: "User-Agent")
+    req.setValue("CFDeck/0.0.5", forHTTPHeaderField: "User-Agent")
     return req
   }
 

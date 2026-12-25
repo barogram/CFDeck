@@ -19,11 +19,11 @@ struct CFDeckApp: App {
     }
     .commands {
       CommandGroup(replacing: .appSettings) {
-        Button(language == "en" ? "Settings…" : "设置…") { navigation.tab = 3 }
+        Button(language == "en" ? "Settings…" : "设置…") { navigation.tab = .settings }
           .keyboardShortcut(",", modifiers: .command).disabled(session.active == nil)
       }
       CommandGroup(after: .toolbar) {
-        Button(language == "en" ? "Search DNS" : "搜索 DNS") { navigation.tab = 2 }
+        Button(language == "en" ? "Search DNS" : "搜索 DNS") { navigation.tab = .tool(.dns) }
           .keyboardShortcut("k", modifiers: .command).disabled(session.active == nil)
       }
     }
@@ -34,7 +34,7 @@ private struct RootView: View {
   @AppStorage("showCloudTokens") private var showCloudTokens = false
   @Environment(Session.self) private var session
   @Environment(\.locale) private var l
-  @Binding var tab: Int
+  @Binding var tab: AppRoute
   var body: some View {
     if let error = session.loadError {
       ContentUnavailableView {
@@ -50,24 +50,33 @@ private struct RootView: View {
     } else if !session.loaded {
       ProgressView()
     } else if let account = session.active {
-      TabView(selection: $tab) {
-        Tab(l.t("概览", "Overview"), systemImage: "square.grid.2x2.fill", value: 0) {
-          NavigationStack { Overview(account: account) }.id(session.revision)
+      #if targetEnvironment(macCatalyst)
+        MacWorkspace(account: account, tab: $tab, showCloudTokens: showCloudTokens)
+          .onChange(of: account.id) { _, _ in tab = .overview }
+      #else
+        TabView(selection: $tab) {
+          Tab(l.t("概览", "Overview"), systemImage: "square.grid.2x2.fill", value: AppRoute.overview)
+          {
+            NavigationStack { Overview(account: account) }.id(session.revision)
+          }
+          Tab(l.t("服务", "Services"), systemImage: "cloud.fill", value: AppRoute.services) {
+            NavigationStack { Services(account: account) }.id(session.revision).id(showCloudTokens)
+          }
+          Tab(
+            l.t("DNS 搜索", "DNS search"), systemImage: "magnifyingglass", value: AppRoute.tool(.dns),
+            role: .search
+          ) {
+            NavigationStack { Tool.dns.destination(account) }.id(session.revision)
+          }
+          Tab(l.t("设置", "Settings"), systemImage: "gearshape.fill", value: AppRoute.settings) {
+            NavigationStack { Settings() }
+          }
         }
-        Tab(l.t("服务", "Services"), systemImage: "cloud.fill", value: 1) {
-          NavigationStack { Services(account: account) }.id(session.revision).id(showCloudTokens)
-        }
-        Tab(l.t("DNS 搜索", "DNS search"), systemImage: "magnifyingglass", value: 2, role: .search) {
-          NavigationStack { Tool.dns.destination(account) }.id(session.revision)
-        }
-        Tab(l.t("设置", "Settings"), systemImage: "gearshape.fill", value: 3) {
-          NavigationStack { Settings() }
-        }
-      }
-      .tabViewStyle(.sidebarAdaptable)
-      .onChange(of: account.id) { _, _ in tab = 0 }
+        .tabViewStyle(.sidebarAdaptable)
+        .onChange(of: account.id) { _, _ in tab = .overview }
+      #endif
     } else {
-      Welcome().onAppear { tab = 0 }
+      Welcome().onAppear { tab = .overview }
     }
   }
 }
@@ -194,7 +203,7 @@ struct FilesLink: View {
         credentials: ObjectCredentials(
           accountID: account.accountID, accessKey: c.accessKey, secretKey: c.secret,
           publicOrigin: c.resource == bucket ? c.origin : "", allowWrites: c.writes,
-          proxy: account.proxy), bucket: bucket)
+          proxy: account.effectiveProxy), bucket: bucket)
     } else {
       ConfigureAccount(account: account, feature: "R2 S3")
     }

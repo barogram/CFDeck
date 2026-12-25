@@ -14,6 +14,18 @@ struct ResourceList: View {
   @State private var more = false
   @State private var busy = false
   private var kind: Resource { endpoint.kind }
+  private var subtitle: String {
+    if mail != nil { return l.t("选择收件域名", "Choose a receiving domain") }
+    switch kind {
+    case .zones: return l.t("DNS、证书与路由", "DNS, certificates and routes")
+    case .registrar: return l.t("到期时间与自动续费", "Expiration and auto-renewal")
+    case .workers: return l.t("版本、触发器与分流", "Versions, triggers and traffic")
+    case .pages: return l.t("构建、部署与环境变量", "Builds, deployments and variables")
+    case .buckets: return l.t("文件、域名与存储策略", "Objects, domains and policies")
+    case .gateways: return l.t("请求日志与模型路由", "Logs and model routing")
+    default: return ""
+    }
+  }
   private var filtered: [JSON] {
     rows.filter {
       query.isEmpty
@@ -68,6 +80,7 @@ struct ResourceList: View {
     .navigationTitle(
       mail == nil ? l.t(kind.label.0, kind.label.1) : l.t("选择邮件域名", "Choose email domain")
     )
+    .navigationSubtitle(subtitle)
     .searchable(text: $query, prompt: l.t("搜索已载入的资源", "Search loaded resources"))
     .refreshable { await load() }
     .task { if page == 0 { await load() } }

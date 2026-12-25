@@ -64,7 +64,9 @@ extension Locale {
     workspace = next
   }
 
-  func save(_ account: Account) throws {
+  func save(_ draft: Account) throws {
+    var account = draft
+    account.applicationProxy = nil
     try account.validate()
     try persist { state in
       if let i = state.accounts.firstIndex(where: { $0.id == account.id }) {
@@ -101,6 +103,7 @@ struct Welcome: View {
   @State private var message = ""
   @State private var checking = false
   @State private var more = false
+  @State private var proxyEditor = false
   @State private var importing = false
   @FocusState private var focus: Int?
   var body: some View {
@@ -145,6 +148,7 @@ struct Welcome: View {
               destination: URL(string: "https://dash.cloudflare.com/profile/api-tokens")!)
             Spacer()
             Menu(l.t("更多选项…", "More options…")) {
+              Button(l.t("应用代理…", "App proxy…")) { proxyEditor = true }
               Button(l.t("手动配置…", "Configure manually…")) { more = true }
               Button(l.t("导入配置…", "Import configuration…")) { importing = true }
             }.accessibilityIdentifier("moreOptions")
@@ -169,6 +173,7 @@ struct Welcome: View {
       .fileImporter(isPresented: $importing, allowedContentTypes: [.json]) { result in
         do { try session.importFile(result.get()) } catch { message = error.localizedDescription }
       }
+      .sheet(isPresented: $proxyEditor) { ProxyEditor(value: session.workspace.appProxy) }
       .sheet(isPresented: $more) {
         AccountEditor(
           account: Account(
@@ -185,7 +190,7 @@ struct Welcome: View {
     defer { checking = false }
     do {
       try draft.validate()
-      guard let api = draft.api(.domains) else { throw DeckError.denied }
+      guard let api = session.workspace.routed(draft).api(.domains) else { throw DeckError.denied }
       try await api.verify()
       try session.save(draft)
     } catch { message = error.localizedDescription }
@@ -200,6 +205,7 @@ struct Settings: View {
   @State private var importing = false
   @State private var editor: Account?
   @State private var removing: Account?
+  @State private var proxyEditor = false
   @State private var message = ""
   var body: some View {
     Form {
@@ -240,6 +246,22 @@ struct Settings: View {
         }
         if !message.isEmpty { Text(message).foregroundStyle(.red) }
       }
+      Section(l.t("网络", "Network")) {
+        Button {
+          proxyEditor = true
+        } label: {
+          HStack {
+            Label(l.t("应用代理", "App proxy"), systemImage: "network").foregroundStyle(.primary, .orange)
+            Spacer()
+            if let proxy = session.workspace.appProxy, proxy.enabled {
+              Text(proxy.kind.rawValue).foregroundStyle(.secondary)
+            } else {
+              Text(l.t("关闭", "Off")).foregroundStyle(.secondary)
+            }
+            Image(systemName: "chevron.right").font(.caption.bold()).foregroundStyle(.tertiary)
+          }.contentShape(.rect)
+        }.buttonStyle(.plain).accessibilityIdentifier("appProxy")
+      }
       Section {
         Toggle(l.t("显示 API 令牌管理", "Show API token management"), isOn: $showCloudTokens)
           .accessibilityIdentifier("showCloudTokens")
@@ -273,6 +295,7 @@ struct Settings: View {
     .fileImporter(isPresented: $importing, allowedContentTypes: [.json]) { result in
       do { try session.importFile(result.get()) } catch { message = error.localizedDescription }
     }
+    .sheet(isPresented: $proxyEditor) { ProxyEditor(value: session.workspace.appProxy) }
     .sheet(item: $editor) { AccountEditor(account: $0) }
     .alert(
       l.t("从本机移除账户？", "Remove account from this device?"),
@@ -362,8 +385,14 @@ struct AccountEditor: View {
             }
           }
         }
-        Section(l.t("API 代理", "API proxy")) {
+        Section {
           TextField("http://host:port · socks5://host:port", text: $account.proxy)
+        } header: {
+          Text(l.t("账户代理", "Account proxy"))
+        } footer: {
+          if session.workspace.appProxy?.enabled == true {
+            Text(l.t("当前使用应用代理，关闭后恢复此设置。", "The app proxy overrides this setting while enabled."))
+          }
         }
         if !error.isEmpty { Section { Text(error).foregroundStyle(.red) } }
       }
@@ -400,7 +429,7 @@ struct AccountEditor: View {
     for key in account.tokens {
       do {
         try await API(
-          accountID: account.accountID, secret: key.secret, allowWrites: false, proxy: account.proxy
+          accountID: account.accountID, secret: key.secret, allowWrites: false, proxy: session.workspace.routed(account).effectiveProxy
         ).verify()
         checks[key.id] = l.t("有效", "Active")
       } catch { checks[key.id] = error.localizedDescription }

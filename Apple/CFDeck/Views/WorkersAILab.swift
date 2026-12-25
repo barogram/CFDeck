@@ -45,6 +45,7 @@ struct WorkersAILab: View {
       }
       modelCatalog
     }.navigationTitle("Workers AI")
+      .navigationSubtitle(text("用量与模型调试", "Usage and model tests"))
       .overlay { if busy { ProgressView() } }
       .task { if catalog == nil { await loadModels(search: submittedSearch, page: page) } }
       .confirmationDialog(

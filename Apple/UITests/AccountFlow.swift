@@ -1,6 +1,38 @@
 import XCTest
 
 final class AccountFlow: XCTestCase {
+  @MainActor func testAppProxySettings() throws {
+    continueAfterFailure = false
+    let app = XCUIApplication()
+    app.launchArguments = [
+      "-UITesting", "-EmptyWorkspace", "-SeedTestConnection", "-language", "zh-Hans",
+    ]
+    app.launch()
+    let settings = app.buttons["设置"]
+    XCTAssertTrue(settings.waitForExistence(timeout: 12))
+    settings.tap()
+    let proxy = app.buttons["appProxy"]
+    XCTAssertTrue(proxy.waitForExistence(timeout: 4))
+    proxy.tap()
+    let toggle = app.switches["enableAppProxy"]
+    toggle.coordinate(withNormalizedOffset: CGVector(dx: 0.91, dy: 0.5)).tap()
+    app.buttons["SOCKS5"].tap()
+    let host = app.textFields["proxyHost"]
+    host.tap()
+    host.typeText("127.0.0.1")
+    let port = app.textFields["proxyPort"]
+    port.tap()
+    port.typeText("1080")
+    app.buttons["saveAppProxy"].tap()
+    XCTAssertTrue(proxy.waitForExistence(timeout: 4))
+    proxy.tap()
+    XCTAssertTrue(app.buttons["SOCKS5"].isSelected)
+    XCTAssertEqual(port.value as? String, "1080")
+    toggle.coordinate(withNormalizedOffset: CGVector(dx: 0.91, dy: 0.5)).tap()
+    app.buttons["saveAppProxy"].tap()
+    XCTAssertTrue(proxy.waitForExistence(timeout: 4))
+  }
+
   @MainActor func testOptionalTokenManagement() throws {
     continueAfterFailure = false
     let app = XCUIApplication()
@@ -8,7 +40,7 @@ final class AccountFlow: XCTestCase {
       "-UITesting", "-EmptyWorkspace", "-SeedTestConnection", "-language", "zh-Hans",
     ]
     app.launch()
-    XCTAssertTrue(app.staticTexts["example.org"].waitForExistence(timeout: 12))
+    XCTAssertTrue(app.buttons["accountMenu"].waitForExistence(timeout: 12))
     app.buttons["设置"].tap()
     let toggle = app.switches["showCloudTokens"]
     XCTAssertTrue(toggle.waitForExistence(timeout: 5))
@@ -43,11 +75,13 @@ final class AccountFlow: XCTestCase {
       "zh-Hans",
     ]
     app.launch()
-    XCTAssertTrue(app.staticTexts["example.org"].waitForExistence(timeout: 12))
-    app.swipeUp()
+    XCTAssertTrue(app.buttons["accountMenu"].waitForExistence(timeout: 12))
     let empty = app.staticTexts["今日暂无 Workers AI 用量记录"]
-    XCTAssertTrue(empty.waitForExistence(timeout: 5))
-    app.buttons["Workers AI"].tap()
+    let ai = app.buttons.matching(NSPredicate(format: "label CONTAINS '今日暂无 Workers AI 用量记录'"))
+      .firstMatch
+    XCTAssertTrue(ai.waitForExistence(timeout: 5))
+    if !ai.isHittable { app.swipeUp() }
+    ai.tap()
     XCTAssertTrue(app.buttons["选择 WAV 文件…"].waitForExistence(timeout: 5))
     XCTAssertTrue(empty.waitForExistence(timeout: 5))
     XCTAssertFalse(app.buttons["重试"].exists)
@@ -69,7 +103,7 @@ final class AccountFlow: XCTestCase {
     token.typeText("local-fixture")
     app.switches.firstMatch.tap()
     app.buttons["connect"].tap()
-    XCTAssertTrue(app.staticTexts["example.org"].waitForExistence(timeout: 10))
+    XCTAssertTrue(app.buttons["accountMenu"].waitForExistence(timeout: 10))
     let screen = XCTAttachment(screenshot: app.screenshot())
     screen.name = "Overview"
     screen.lifetime = .keepAlways
@@ -77,14 +111,43 @@ final class AccountFlow: XCTestCase {
     app.terminate()
     app.launchArguments = ["-UITesting", "-language", "en"]
     app.launch()
-    XCTAssertTrue(app.staticTexts["example.org"].waitForExistence(timeout: 10))
+    XCTAssertTrue(app.buttons["accountMenu"].waitForExistence(timeout: 10))
     XCTAssertFalse(app.secureTextFields["apiToken"].exists)
+  }
+
+  @MainActor func testOverviewAndPublicLookup() throws {
+    continueAfterFailure = false
+    let app = XCUIApplication()
+    app.launchArguments = [
+      "-UITesting", "-EmptyWorkspace", "-SeedTestConnection",
+      "-OverviewFixtures", "-language", "zh-Hans",
+    ]
+    app.launch()
+    let metric = app.buttons["trafficMetric1"]
+    XCTAssertTrue(metric.waitForExistence(timeout: 12))
+    let shot = XCTAttachment(screenshot: app.screenshot())
+    shot.name = "Overview"
+    shot.lifetime = .keepAlways
+    add(shot)
+    metric.tap()
+    XCTAssertTrue(metric.isSelected)
+    app.buttons["trafficSite"].tap()
+    app.buttons["example.net"].tap()
+    XCTAssertTrue(app.staticTexts["这段时间没有 HTTP 流量记录"].waitForExistence(timeout: 5))
+    app.swipeUp()
+    let check = app.buttons["lookup-site"]
+    XCTAssertTrue(check.waitForExistence(timeout: 5))
+    check.tap()
+    app.buttons["runLookup"].tap()
+    XCTAssertTrue(app.staticTexts["192.0.2.16"].waitForExistence(timeout: 5))
   }
 
   @MainActor func testDNSProxyFilter() throws {
     continueAfterFailure = false
     let app = XCUIApplication()
-    app.launchArguments = ["-UITesting", "-EmptyWorkspace", "-SeedTestConnection", "-language", "en"]
+    app.launchArguments = [
+      "-UITesting", "-EmptyWorkspace", "-SeedTestConnection", "-language", "en",
+    ]
     app.launch()
     let tab = app.buttons.matching(NSPredicate(format: "label CONTAINS[c] 'search'")).firstMatch
     XCTAssertTrue(tab.waitForExistence(timeout: 12))
@@ -93,6 +156,10 @@ final class AccountFlow: XCTestCase {
     let cdn = app.staticTexts["cdn.example.org"]
     XCTAssertTrue(blog.waitForExistence(timeout: 5))
     XCTAssertTrue(cdn.exists)
+    let shot = XCTAttachment(screenshot: app.screenshot())
+    shot.name = "DNS"
+    shot.lifetime = .keepAlways
+    add(shot)
     let filter = app.buttons["dnsProxyFilter"]
     filter.tap()
     app.buttons["Proxied"].tap()
@@ -115,7 +182,7 @@ final class AccountFlow: XCTestCase {
       "-UITesting", "-EmptyWorkspace", "-SeedTestConnection", "-language", "en",
     ]
     app.launch()
-    XCTAssertTrue(app.staticTexts["example.org"].waitForExistence(timeout: 12))
+    XCTAssertTrue(app.buttons["accountMenu"].waitForExistence(timeout: 12))
     let searchTab = app.buttons.matching(NSPredicate(format: "label CONTAINS[c] 'search'"))
       .firstMatch
     XCTAssertTrue(searchTab.waitForExistence(timeout: 4))
