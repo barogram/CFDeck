@@ -142,6 +142,7 @@ struct Workspace: Codable, Equatable, Sendable {
   var selected: UUID?
   var importedFrom: String?
   var appProxy: AppProxy?
+  var syncProfile: SyncProfile?
   var active: Account? { (accounts.first { $0.id == selected } ?? accounts.first).map(routed) }
 
   func routed(_ source: Account) -> Account {

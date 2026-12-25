@@ -4,7 +4,7 @@
 <dict>
  <key>CFBundleDisplayName</key><string>CFDeck</string>
  <key>CFBundleLocalizations</key><array><string>zh-Hans</string><string>en</string></array>
- <key>NSLocalNetworkUsageDescription</key><string>连接你配置的局域网代理、Headscale 或 Pangolin 实例。</string>
+ <key>NSLocalNetworkUsageDescription</key><string>连接你配置的局域网代理、WebDAV、Headscale 或 Pangolin 实例。</string>
  <key>UILaunchScreen</key><dict/>
  <key>UISupportedInterfaceOrientations</key><array><string>UIInterfaceOrientationPortrait</string><string>UIInterfaceOrientationLandscapeLeft</string><string>UIInterfaceOrientationLandscapeRight</string></array>
  <key>UISupportedInterfaceOrientations~ipad</key><array><string>UIInterfaceOrientationPortrait</string><string>UIInterfaceOrientationPortraitUpsideDown</string><string>UIInterfaceOrientationLandscapeLeft</string><string>UIInterfaceOrientationLandscapeRight</string></array>

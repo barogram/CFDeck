@@ -1,6 +1,31 @@
 import XCTest
 
 final class AccountFlow: XCTestCase {
+  @MainActor func testManualSync() throws {
+    continueAfterFailure = false
+    let app = XCUIApplication()
+    app.launchArguments = ["-UITesting", "-EmptyWorkspace", "-SeedTestConnection", "-language", "zh-Hans"]
+    app.launch()
+    let settings = app.buttons["设置"]
+    XCTAssertTrue(settings.waitForExistence(timeout: 12))
+    settings.tap()
+    let sync = app.buttons["accountSync"]
+    XCTAssertTrue(sync.waitForExistence(timeout: 4))
+    sync.tap()
+    let toggle = app.switches["enableSync"]
+    XCTAssertTrue(toggle.waitForExistence(timeout: 4))
+    XCTAssertEqual(toggle.value as? String, "0")
+    toggle.coordinate(withNormalizedOffset: CGVector(dx: 0.91, dy: 0.5)).tap()
+    app.buttons["generateSyncKey"].tap()
+    app.buttons["compareSync"].tap()
+    XCTAssertTrue(app.staticTexts["请先选择文件夹"].waitForExistence(timeout: 3))
+    app.buttons["WebDAV"].tap()
+    app.buttons["compareSync"].tap()
+    XCTAssertTrue(app.staticTexts["请填写 HTTPS 文件夹地址、用户名和密码"].waitForExistence(timeout: 3))
+    app.buttons["取消"].tap()
+    XCTAssertTrue(sync.waitForExistence(timeout: 3))
+  }
+
   @MainActor func testAppProxySettings() throws {
     continueAfterFailure = false
     let app = XCUIApplication()

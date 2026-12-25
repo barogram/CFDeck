@@ -104,6 +104,7 @@ struct Welcome: View {
   @State private var checking = false
   @State private var more = false
   @State private var proxyEditor = false
+  @State private var syncing = false
   @State private var importing = false
   @FocusState private var focus: Int?
   var body: some View {
@@ -148,6 +149,7 @@ struct Welcome: View {
               destination: URL(string: "https://dash.cloudflare.com/profile/api-tokens")!)
             Spacer()
             Menu(l.t("更多选项…", "More options…")) {
+              Button(l.t("配置同步…", "Sync settings…")) { syncing = true }
               Button(l.t("应用代理…", "App proxy…")) { proxyEditor = true }
               Button(l.t("手动配置…", "Configure manually…")) { more = true }
               Button(l.t("导入配置…", "Import configuration…")) { importing = true }
@@ -173,6 +175,7 @@ struct Welcome: View {
       .fileImporter(isPresented: $importing, allowedContentTypes: [.json]) { result in
         do { try session.importFile(result.get()) } catch { message = error.localizedDescription }
       }
+      .sheet(isPresented: $syncing) { SyncSettings(profile: session.workspace.syncProfile) }
       .sheet(isPresented: $proxyEditor) { ProxyEditor(value: session.workspace.appProxy) }
       .sheet(isPresented: $more) {
         AccountEditor(
@@ -206,6 +209,7 @@ struct Settings: View {
   @State private var editor: Account?
   @State private var removing: Account?
   @State private var proxyEditor = false
+  @State private var syncing = false
   @State private var message = ""
   var body: some View {
     Form {
@@ -246,7 +250,20 @@ struct Settings: View {
         }
         if !message.isEmpty { Text(message).foregroundStyle(.red) }
       }
-      Section(l.t("网络", "Network")) {
+      Section(l.t("本机设置", "On this device")) {
+        Button {
+          syncing = true
+        } label: {
+          HStack {
+            Label(l.t("配置同步", "Account sync"), systemImage: "arrow.triangle.2.circlepath.icloud")
+              .foregroundStyle(.primary, .orange)
+            Spacer()
+            Text(session.workspace.syncProfile?.enabled == true ? l.t("手动", "Manual") : l.t("仅本机", "Local only"))
+              .foregroundStyle(.secondary)
+            Image(systemName: "chevron.right").font(.caption.bold()).foregroundStyle(.tertiary)
+          }.contentShape(.rect)
+        }.buttonStyle(.plain).accessibilityIdentifier("accountSync")
+        .sheet(isPresented: $syncing) { SyncSettings(profile: session.workspace.syncProfile) }
         Button {
           proxyEditor = true
         } label: {
