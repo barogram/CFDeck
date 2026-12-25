@@ -18,6 +18,14 @@
       let response: JSON
       switch (request.httpMethod, path) {
       case ("GET", "/client/v4/user/tokens/verify"): response = ["status": "active"]
+      case ("GET", _) where path.hasSuffix("/tokens"): response = []
+      case ("GET", _) where path.hasSuffix("/tokens/permission_groups"):
+        response = [
+          [
+            "id": "pages-read", "name": "Pages Read", "is_selectable": .bool(true),
+            "scopes": ["com.cloudflare.api.account"],
+          ]
+        ]
       case ("GET", "/client/v4/zones"): response = [zone]
       case ("GET", "/client/v4/zones/site"): response = zone
       case ("GET", "/client/v4/zones/site/dns_records"):

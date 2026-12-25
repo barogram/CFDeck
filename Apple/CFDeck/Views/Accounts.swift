@@ -193,6 +193,7 @@ struct Welcome: View {
 }
 
 struct Settings: View {
+  @AppStorage("showCloudTokens") private var showCloudTokens = false
   @Environment(Session.self) private var session
   @Environment(\.locale) private var l
   @AppStorage("language") var language = "zh-Hans"
@@ -238,6 +239,20 @@ struct Settings: View {
           importing = true
         }
         if !message.isEmpty { Text(message).foregroundStyle(.red) }
+      }
+      Section {
+        Toggle(l.t("显示 API 令牌管理", "Show API token management"), isOn: $showCloudTokens)
+          .accessibilityIdentifier("showCloudTokens")
+        if showCloudTokens, let account = session.active {
+          NavigationLink(l.t("API 令牌管理", "API token management")) {
+            TokenManager(account: account).id(session.revision)
+          }.accessibilityIdentifier("cloudTokens")
+        }
+      } footer: {
+        Text(
+          l.t(
+            "管理 Cloudflare 上的令牌。关闭后仅隐藏入口。",
+            "Manage tokens on Cloudflare. Turning this off only hides the feature."))
       }
       Section {
         Picker(l.t("界面语言", "Language"), selection: $language) {
@@ -394,6 +409,7 @@ struct AccountEditor: View {
 }
 
 struct TokenEditor: View {
+  @AppStorage("showCloudTokens") private var showCloudTokens = false
   @Environment(\.locale) private var l
   @Environment(\.dismiss) private var dismiss
   @Binding var account: Account
@@ -417,7 +433,12 @@ struct TokenEditor: View {
             Toggle(l.t("所有未分配功能", "All unassigned features"), isOn: $token.allFeatures)
           }
           if !token.isDefault || !token.allFeatures {
-            ForEach(Product.allCases) { item in
+            ForEach(
+              Product.allCases.filter {
+                showCloudTokens || ![.accountTokens, .userTokens].contains($0)
+                  || token.products.contains($0)
+              }
+            ) { item in
               let owner = account.tokens.first {
                 !$0.isDefault && $0.id != token.id && $0.covers(item)
               }
@@ -436,7 +457,7 @@ struct TokenEditor: View {
             token.isDefault ? l.t("默认 Token", "Default token") : l.t("专用 Token", "Dedicated token"))
         }
         if account.tokens.contains(where: { $0.id == token.id }) {
-          Button(l.t("删除 Token…", "Delete token…"), role: .destructive) { confirm = true }
+          Button(l.t("从本机移除 Token…", "Remove local token…"), role: .destructive) { confirm = true }
         }
       }
       .navigationTitle("API Token").navigationBarTitleDisplayMode(.inline)

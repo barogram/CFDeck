@@ -17,6 +17,8 @@ enum Product: String, CaseIterable, Codable, Identifiable, Sendable {
   case pages = "Pages"
   case gateway = "AI Gateway"
   case inference = "Workers AI"
+  case accountTokens = "Account API Tokens"
+  case userTokens = "User API Tokens"
   var id: String { rawValue }
 }
 
@@ -324,15 +326,18 @@ struct API: Sendable {
     return data
   }
 
-  func verify() async throws {
+  @discardableResult
+  func verify() async throws -> String {
     let result: Data
     do { result = try await request("GET", "/user/tokens/verify") } catch let error as DeckError
       where [400, 401, 403, 404].contains(error.status ?? 0)
     {
       result = try await request("GET", root + "/tokens/verify")
     }
-    guard try JSON(data: result)["result"]["status"].string == "active" else {
+    let token = try JSON(data: result)["result"]
+    guard token["status"].string == "active" else {
       throw DeckError("Token 未激活，请检查有效期", "Token inactive. Check its expiration.")
     }
+    return token["id"].string
   }
 }

@@ -31,6 +31,7 @@ struct CFDeckApp: App {
 }
 
 private struct RootView: View {
+  @AppStorage("showCloudTokens") private var showCloudTokens = false
   @Environment(Session.self) private var session
   @Environment(\.locale) private var l
   @Binding var tab: Int
@@ -54,7 +55,7 @@ private struct RootView: View {
           NavigationStack { Overview(account: account) }.id(session.revision)
         }
         Tab(l.t("服务", "Services"), systemImage: "cloud.fill", value: 1) {
-          NavigationStack { Services(account: account) }.id(session.revision)
+          NavigationStack { Services(account: account) }.id(session.revision).id(showCloudTokens)
         }
         Tab(l.t("DNS 搜索", "DNS search"), systemImage: "magnifyingglass", value: 2, role: .search) {
           NavigationStack { Tool.dns.destination(account) }.id(session.revision)
@@ -89,7 +90,7 @@ struct ConfigureAccount: View {
 
 enum Tool: Hashable, Identifiable {
   case resource(Resource)
-  case dns, mail, redirects, access, tunnel, ai, objects
+  case dns, mail, redirects, access, tunnel, ai, objects, tokens
   case integration(Integration)
   var id: Self { self }
   var service: Product? {
@@ -113,6 +114,7 @@ enum Tool: Hashable, Identifiable {
     case .access: return "Access"
     case .tunnel: return "Tunnel"
     case .ai: return "Workers AI"
+    case .tokens: return l.t("API 令牌管理", "API token management")
     case .objects: return l.t("R2 文件", "R2 files")
     case .integration(let kind): return kind.rawValue
     }
@@ -133,6 +135,7 @@ enum Tool: Hashable, Identifiable {
     case .access: return "shield.lefthalf.filled"
     case .tunnel: return "network"
     case .ai: return "waveform"
+    case .tokens: return "key.horizontal.fill"
     case .objects: return "folder.fill"
     default: return "link.circle.fill"
     }
@@ -147,7 +150,9 @@ enum Tool: Hashable, Identifiable {
     }
   }
   @ViewBuilder func destination(_ account: Account) -> some View {
-    if case .integration(let kind) = self {
+    if self == .tokens {
+      TokenManager(account: account)
+    } else if case .integration(let kind) = self {
       if let api = account.integration(kind) {
         IntegrationBrowser(
           api: api, kind: kind.rawValue.lowercased(), resource: api.connection?.resource ?? "")
@@ -197,6 +202,7 @@ struct FilesLink: View {
 }
 
 struct Services: View {
+  @AppStorage("showCloudTokens") private var showCloudTokens = false
   let account: Account
   @Environment(\.locale) private var l
   @State private var query = ""
@@ -211,6 +217,7 @@ struct Services: View {
         l.t("计算", "Compute"),
         [.resource(.workers), .resource(.scripts), .resource(.workerDomains), .resource(.pages)])
       group("AI", [.resource(.gateways), .ai])
+      if showCloudTokens { group(l.t("访问管理", "Access management"), [.tokens]) }
       group(
         l.t("独立集成", "Integrations"), Integration.allCases.filter { $0 != .r2 }.map(Tool.integration)
       )

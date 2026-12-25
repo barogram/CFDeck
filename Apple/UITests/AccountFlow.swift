@@ -1,6 +1,40 @@
 import XCTest
 
 final class AccountFlow: XCTestCase {
+  @MainActor func testOptionalTokenManagement() throws {
+    continueAfterFailure = false
+    let app = XCUIApplication()
+    app.launchArguments = [
+      "-UITesting", "-EmptyWorkspace", "-SeedTestConnection", "-language", "zh-Hans",
+    ]
+    app.launch()
+    XCTAssertTrue(app.staticTexts["example.org"].waitForExistence(timeout: 12))
+    app.buttons["设置"].tap()
+    let toggle = app.switches["showCloudTokens"]
+    XCTAssertTrue(toggle.waitForExistence(timeout: 5))
+    if toggle.value as? String == "1" {
+      toggle.coordinate(withNormalizedOffset: CGVector(dx: 0.92, dy: 0.5)).tap()
+    }
+    XCTAssertFalse(app.buttons["cloudTokens"].exists)
+    toggle.coordinate(withNormalizedOffset: CGVector(dx: 0.92, dy: 0.5)).tap()
+    XCTAssertTrue(app.buttons["cloudTokens"].waitForExistence(timeout: 4))
+    app.buttons["cloudTokens"].tap()
+    let create = app.buttons["createCloudToken"]
+    XCTAssertTrue(create.waitForExistence(timeout: 5))
+    create.tap()
+    let name = app.textFields["cloudTokenName"]
+    XCTAssertTrue(name.waitForExistence(timeout: 5))
+    name.tap()
+    name.typeText("test-refactor-preview")
+    app.buttons["addPolicy"].tap()
+    app.buttons["policyPermissions"].tap()
+    app.buttons["Pages Read"].tap()
+    app.buttons["授权策略"].tap()
+    app.buttons["完成"].tap()
+    app.buttons["下一步"].tap()
+    XCTAssertTrue(app.buttons["submitCloudToken"].waitForExistence(timeout: 5))
+  }
+
   @MainActor func testEmptyUsageAndModelCatalog() throws {
     continueAfterFailure = false
     let app = XCUIApplication()
