@@ -1,5 +1,17 @@
 # Changelog
 
+## v0.0.7
+
+设置新增「软件更新」，也可以在连接账户前从「更多选项」进入。自动检查默认关闭，开启后在使用时每 24 小时检查一次 GitHub 正式版。Mac 自动下载、核验发布签名和安装包，下次启动时备份并替换旧版，也可以立即重启安装。iPhone 和 iPad 可下载并保存 IPA，安装仍需自行签名。
+
+Find Software Update in Settings or More options before connecting an account. Opt in to checks on launch or return to the foreground, at most once every 24 hours. Mac downloads verified updates and keeps a backup when installing at next launch. You can also restart to install immediately. On iPhone and iPad, save the IPA and sign it before installation.
+
+[权限指南 / Permissions](https://github.com/barogram/CFDeck/blob/main/docs/token-permissions.md) · [安装说明 / Installation](https://github.com/barogram/CFDeck/blob/main/docs/getting-started.md)
+
+- **Mac** · Apple 芯片，macOS 26+。下载 DMG，将 CFDeck 拖入「应用程序」。Mac 版采用临时签名，未经 Apple 公证。Open the DMG on Apple silicon and drag CFDeck into Applications. The Mac app is ad hoc signed and has not been notarized.
+- **iPhone / iPad** · iOS / iPadOS 26+。IPA 未签名，安装前需自行签名。Sign the unsigned IPA before installing on a device.
+- **SHA256** · Mac 使用 `.dmg.sha256`，iPhone 和 iPad 使用 `SHA256SUMS`。
+
 ## v0.0.6
 
 概览的流量图默认汇总当前账户下全部可见域名。点「全部域名」即可直接选择单个域名，切换时复用本次刷新的统计。若有域名未能加载，卡片会标明已统计的域名数量。

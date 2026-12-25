@@ -2,7 +2,7 @@
 
 // Release metadata and destinations are maintained here.
 const CFDECK_SITE = Object.freeze({
-  version: '0.0.6',
+  version: '0.0.7',
   repository: 'https://github.com/barogram/CFDeck',
   get assetName() { return 'CFDeck-' + this.version + '-unsigned.ipa'; },
   get macName() { return 'CFDeck-' + this.version + '-macOS-arm64.dmg'; },

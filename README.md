@@ -31,6 +31,8 @@ CFDeck brings everyday Cloudflare operations to iPhone, iPad and Mac Catalyst. F
 
 **No app telemetry, ads, crash uploads or background polling.** CFDeck talks to the configured APIs directly. It reads process environment variables and local JSON, then keeps an encrypted workspace on the device. Startup needs no app password or Keychain prompt. The local encryption key and ciphertext share a private directory. Anyone who can read both can recover its contents. See [Security](SECURITY.md).
 
+Open Settings → Software Update to check GitHub Releases. Automatic checks are off by default. When enabled, Mac downloads verified updates and keeps a backup when installing at next launch. On iPhone and iPad, download the IPA and sign it before installing.
+
 [Manual sync](docs/getting-started.md#配置同步) is off by default. Use an iCloud Drive folder or HTTPS WebDAV to compare and merge encrypted accounts. Keep the sync key separate. Imported credentials start read-only. HTTP and SOCKS5 proxies can be set for the app or per account.
 
 The Apple edition starts at **v0.0.1**. Previous cross-platform releases remain available under their original tags. Credentials from earlier editions are not migrated automatically.
