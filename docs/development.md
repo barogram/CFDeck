@@ -19,3 +19,9 @@ Adjust the simulator name to one installed locally. For a scoped edit use the ma
 The app icon is an Icon Composer document at `Apple/CFDeck/AppIcon.icon`. Use its Default and Dark renditions for the website and the transparent foreground for the in-app mark. Keep the privacy manifest in sync with API use.
 
 For a local Mac installation, run `scripts/install-mac.sh /path/to/CFDeck.app`. The script verifies the bundle ID, version and signature, closes the installed CFDeck, backs up its bundle under `~/Library/Application Support/CFDeck Backups` and replaces it in Applications. User data is stored separately.
+
+## Website
+
+Open `site/index.html` directly, or run `python3 -m http.server 8080 --bind 127.0.0.1 --directory site` and visit localhost. Chinese copy lives in the HTML. Match each `data-i18n` key to the English text in `site/site.js`. Keep the default version, update notice and no-script download URLs in sync with the release.
+
+The interactive preview is isolated in `site/playground.js` and `site/playground.css`. Use reserved example domains and documentation IP ranges only. No credentials or network requests belong in the preview. Use the isolated overview fixture for device screenshots. Check the language switch, the DNS search and the Worker slider at both phone and desktop widths. GitHub Pages publishes only the contents of `site/`.

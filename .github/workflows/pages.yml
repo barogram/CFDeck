@@ -37,6 +37,10 @@ jobs:
         run: |
           set -euo pipefail
           node --check site/site.js
+          node --check site/playground.js
+          for file in sky.webp mac.webp phone.webp playground.css styles.css; do
+            test -s "site/$file"
+          done
           version=$(awk '$1=="MARKETING_VERSION" {print $3}' Apple/CFDeck.xcconfig)
           grep -Fq "version: '$version'" site/site.js
           asset="CFDeck-$version-unsigned.ipa"

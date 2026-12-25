@@ -1,234 +1,180 @@
 <!doctype html>
 <html lang="zh-CN">
-  <head>
-    <meta charset="utf-8" />
-    <meta http-equiv="Content-Security-Policy"
-      content="default-src 'self'; connect-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'" />
-    <meta name="referrer" content="no-referrer" />
-    <meta name="viewport" content="width=device-width,initial-scale=1" />
-    <meta name="color-scheme" content="light dark" />
-    <meta
-      name="description"
-      content="CFDeck 是 Apple 原生的 Cloudflare 常用服务聚合应用，在 iPhone、iPad 和 Mac 上管理网络、存储、计算和 AI。"
-    />
-    <meta name="theme-color" content="#f7f8fc" />
-    <title>CFDeck · Cloudflare，随手管理</title>
-    <link rel="icon" type="image/png" href="icon.png" />
-    <link rel="stylesheet" href="styles.css" />
-    <script defer src="site.js"></script>
-  </head>
-  <body>
-    <a class="skip" href="#main" data-i18n="skip">跳转到正文</a>
-    <header class="header">
-      <nav class="nav wrap" aria-label="主导航" data-label="nav">
-        <a class="brand" href="#"
-          ><img src="icon.png" alt="" width="36" height="36" /><span>CFDeck</span></a
-        >
-        <div class="nav-links">
-          <a href="#features" data-i18n="navFeatures">功能</a
-          ><a href="#privacy" data-i18n="navPrivacy">隐私</a
-          ><a href="#download" data-i18n="navDownload">获取应用</a>
-        </div>
-        <div class="nav-actions">
-          <button id="language" type="button" lang="en" aria-label="Switch to English">EN</button
-          ><a class="github" data-link="repository" href="https://github.com/barogram/CFDeck"
-            >GitHub <span aria-hidden="true">↗</span></a
-          >
-        </div>
-      </nav>
-    </header>
-    <main id="main">
-      <section class="hero wrap" aria-labelledby="headline">
-        <div class="hero-copy">
-          <p class="eyebrow">
-            <span class="status-dot"></span><span data-i18n="eyebrow">为 iPhone、iPad 和 Mac 原生打造</span>
-          </p>
-          <h1 id="headline">
-            <span data-i18n="headline1">Cloudflare 的日常</span
-            ><span class="gradient" data-i18n="headline2">在这里，顺手完成</span>
-          </h1>
-          <p class="lead" data-i18n="lead">
-            打开概览，看流量变化、域名到期和部署异常。查 DNS、管理 Tunnel、上传 R2 文件，或回滚一次 Pages 部署。
-          </p>
-          <div class="hero-actions">
-            <a
-              class="button primary"
-              data-link="download"
-              href="https://github.com/barogram/CFDeck/releases/download/v0.0.8/CFDeck-0.0.8-unsigned.ipa"
-              ><span data-i18n="downloadIPA">下载 IPA</span><span aria-hidden="true">↓</span></a
-            ><a
-              class="button secondary"
-              data-link="mac"
-              href="https://github.com/barogram/CFDeck/releases/download/v0.0.8/CFDeck-0.0.8-macOS-arm64.dmg"
-              ><span data-i18n="downloadMac">Mac 版 DMG</span><span aria-hidden="true">↓</span></a
-            >
-          </div>
-          <p class="release-line">
-            <span data-version>v0.0.8</span><span aria-hidden="true">·</span
-            ><span data-i18n="requirement">iOS / iPadOS 26+ · macOS 26+ (Apple Silicon)</span>
-          </p>
-          <p class="signing-note" data-i18n="signingShort">IPA 需自行签名，Mac 版未公证</p>
-        </div>
-        <div class="product-scene" aria-label="功能布局示意，非真实产品截图" data-label="illustration">
-          <div class="orbit orbit-one"></div>
-          <div class="orbit orbit-two"></div>
-          <div class="glass-window">
-            <div class="window-bar">
-              <span class="window-mark"
-                ><img src="icon.png" alt="" width="22" height="22" /> CFDeck</span
-              ><span class="window-tag" data-i18n="illustrationTag">布局示意</span>
-            </div>
-            <div class="window-body">
-              <div class="mini-sidebar" aria-hidden="true">
-                <span class="sidebar-dot active"></span><span class="sidebar-dot"></span
-                ><span class="sidebar-dot"></span><span class="sidebar-dot"></span>
-              </div>
-              <div class="preview-content">
-                <p class="mini-eyebrow" data-i18n="workspace">工作区</p>
-                <h2 data-i18n="yourCloud">你的 Cloudflare</h2>
-                <div class="preview-grid">
-                  <div class="preview-card amber">
-                    <span class="card-symbol" aria-hidden="true">◎</span><span>DNS</span>
-                    <div class="lines"><i></i><i></i><i></i></div>
-                  </div>
-                  <div class="preview-card violet">
-                    <span class="card-symbol" aria-hidden="true">⇄</span><span>Tunnel</span>
-                    <div class="route-line"><i></i><b></b><i></i></div>
-                  </div>
-                  <div class="preview-card blue">
-                    <span class="card-symbol" aria-hidden="true">▱</span><span>R2 Storage</span>
-                    <div class="storage-line"><i></i></div>
-                  </div>
-                  <div class="preview-card mint">
-                    <span class="card-symbol" aria-hidden="true">✳</span><span>Workers & AI</span>
-                    <div class="spark-bars"><i></i><i></i><i></i><i></i><i></i><i></i></div>
-                  </div>
-                </div>
-                <div class="preview-footer">
-                  <span class="tiny-dot"></span
-                  ><span data-i18n="connectedTogether">常用服务，集中管理</span>
-                </div>
-              </div>
-            </div>
-          </div>
-          <div class="floating-chip">
-            <span aria-hidden="true">⌘</span><span data-i18n="nativeChip">SwiftUI · 原生交互</span>
-          </div>
-        </div>
-      </section>
-      <section class="service-strip wrap" aria-label="支持的 Cloudflare 产品" data-label="services">
-        <span>DNS</span><span>Tunnel</span><span>Access</span><span>R2</span><span>Workers</span
-        ><span>Pages</span><span>AI Gateway</span>
-      </section>
-      <section id="features" class="section wrap" aria-labelledby="features-title">
-        <div class="section-heading">
-          <p class="eyebrow" data-i18n="featuresEyebrow">概览 · 过去 24 个完整小时</p>
-          <h2 id="features-title" data-i18n="featuresTitle">哪些服务需要关注</h2>
-          <p data-i18n="featuresIntro">
-            默认查看全部域名的请求量、传输量和访问次数，也能单选域名。临近到期的域名、离线隧道、Workers 错误和 Pages 部署失败会集中显示。
-          </p>
-        </div>
-        <div class="feature-grid">
-          <article class="feature">
-            <span class="feature-icon orange" aria-hidden="true">◎</span>
-            <h3 data-i18n="networkTitle">域名与网络</h3>
-            <p data-i18n="networkCopy">
-              跨域名搜索记录，按类型或代理状态筛选，检查公共 DNS 返回的结果。管理 Tunnel、主机名映射和 Access。
-            </p>
-            <span class="feature-meta">DNS · Tunnel · Access</span>
-          </article>
-          <article class="feature">
-            <span class="feature-icon blue" aria-hidden="true">▱</span>
-            <h3 data-i18n="storageTitle">文件与邮件</h3>
-            <p data-i18n="storageCopy">
-              浏览 R2 对象、上传文件、复制链接，查看存储桶策略。管理 Email Routing 转发规则与目的地址。
-            </p>
-            <span class="feature-meta">R2 · Email Routing</span>
-          </article>
-          <article class="feature">
-            <span class="feature-icon violet" aria-hidden="true">✳</span>
-            <h3 data-i18n="computeTitle">计算与 AI</h3>
-            <p data-i18n="computeCopy">
-              调整 Workers 定时任务与流量分配，管理 Pages 环境变量、部署和日志。查看 AI Gateway 与 Workers AI 用量。
-            </p>
-            <span class="feature-meta">Workers · Pages · AI</span>
-          </article>
-        </div>
-      </section>
-      <section id="privacy" class="native-section wrap" aria-labelledby="native-title">
-        <div class="native-visual" aria-hidden="true">
-          <picture class="native-tile">
-            <source media="(prefers-color-scheme: dark)" srcset="icon-dark.png" />
-            <img src="icon-light.png" width="150" height="150" alt="" />
-          </picture>
-          <div class="native-label">SwiftUI · Liquid Glass</div>
-        </div>
-        <div class="native-copy">
-          <p class="eyebrow" data-i18n="nativeEyebrow">隐私与安全</p>
-          <h2 id="native-title" data-i18n="nativeTitle">本地优先，无遥测</h2>
-          <p data-i18n="nativeCopy">
-            CFDeck 在本机加密保存账户，直接请求你配置的服务。应用和本站均无广告或行为追踪。应用不上传崩溃报告，也不在后台轮询。
-          </p>
-          <ul>
-            <li data-i18n="nativeItem1">同步默认关闭。可手动比对并合并 iCloud Drive 或 WebDAV 中的加密配置，密钥由你保管。</li>
-            <li data-i18n="nativeItem2">新导入的同步账户默认只读。按需开启 API 令牌管理，按账户、域名或用户核对授权。</li>
-            <li data-i18n="nativeItem3">可为整个应用设置 HTTP 或 SOCKS5 代理。连接局域网服务时，系统可能提示授权。</li>
-          </ul>
-          <a class="privacy-link" data-link="security" href="https://github.com/barogram/CFDeck/blob/main/SECURITY.md"
-            data-i18n="securityLink">数据流向与安全边界 ↗</a>
-        </div>
-      </section>
-      <section id="download" class="download-section wrap" aria-labelledby="download-title">
-        <div class="download-glow"></div>
-        <div class="download-content">
-          <p class="eyebrow" data-i18n="downloadEyebrow">开源 · 自己掌握</p>
-          <h2 id="download-title" data-i18n="downloadTitle">把常用服务带在身边</h2>
-          <p data-i18n="downloadCopy">
-            为 iPhone、iPad 或 Mac 选择安装包。CFDeck 是独立开源项目，与 Cloudflare 无隶属关系。
-          </p>
-          <div class="hero-actions">
-            <a class="button primary" data-link="download"
-              href="https://github.com/barogram/CFDeck/releases/download/v0.0.8/CFDeck-0.0.8-unsigned.ipa"
-              ><span data-i18n="downloadIPA">下载 IPA</span><span aria-hidden="true">↓</span></a>
-            <a class="button secondary" data-link="mac"
-              href="https://github.com/barogram/CFDeck/releases/download/v0.0.8/CFDeck-0.0.8-macOS-arm64.dmg"
-              ><span data-i18n="downloadMac">Mac 版 DMG</span><span aria-hidden="true">↓</span></a>
-          </div>
-          <div class="download-links">
-            <a
-              data-link="release"
-              href="https://github.com/barogram/CFDeck/releases/tag/v0.0.8"
-              data-i18n="releaseNotes"
-              >版本说明</a
-            ><a
-              data-link="checksums"
-              href="https://github.com/barogram/CFDeck/releases/download/v0.0.8/SHA256SUMS"
-              data-i18n="checksums"
-              >IPA 校验文件</a
-            ><a
-              data-link="macChecksum"
-              href="https://github.com/barogram/CFDeck/releases/download/v0.0.8/CFDeck-0.0.8-macOS-arm64.dmg.sha256"
-              data-i18n="macChecksum"
-              >DMG 校验文件</a
-            >
-          </div>
-          <div class="install-note">
-            <span aria-hidden="true">ⓘ</span>
-            <p data-i18n="installNote">
-              iPhone 和 iPad 需系统 26 或更高版本，IPA 需自行签名。Mac 版适用于搭载 Apple 芯片的 macOS 26 及以上设备，采用临时签名，未经 Apple 公证。
-            </p>
-          </div>
-        </div>
-      </section>
-    </main>
-    <footer class="footer wrap">
-      <p>CFDeck <span data-version>v0.0.8</span></p>
-      <p data-i18n="starCopy">用着顺手，欢迎在 GitHub 点个 Star。遇到问题可提交 Issue。</p>
-      <div>
-        <a data-link="issues" href="https://github.com/barogram/CFDeck/issues">Issues</a
-        ><a data-link="license" href="https://github.com/barogram/CFDeck/blob/main/LICENSE">MIT</a
-        ><a data-link="repository" href="https://github.com/barogram/CFDeck">GitHub ↗</a>
+<head>
+  <meta charset="utf-8">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; connect-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="referrer" content="no-referrer">
+  <meta name="color-scheme" content="light dark">
+  <meta name="description" content="CFDeck 是 Mac、iPhone 和 iPad 上的开源 Cloudflare 控制台。汇总域名流量，管理 DNS、Tunnel、Workers、Pages、R2 和 AI。无需 Token 即可在线试用。">
+  <meta property="og:title" content="CFDeck · 一个窗口管理 Cloudflare">
+  <meta property="og:image" content="https://cfdeck.bevelic.dev/mac.webp">
+  <meta property="og:description" content="给 Mac、iPhone 和 iPad 的开源 Cloudflare 控制台。打开网页，试试跨域名查 DNS 和 Worker 版本分流。">
+  <link rel="canonical" href="https://cfdeck.bevelic.dev/">
+  <link rel="icon" href="icon.png">
+  <link rel="apple-touch-icon" href="icon-light.png">
+  <link rel="preload" href="sky.webp" as="image">
+  <link rel="stylesheet" href="styles.css">
+  <link rel="stylesheet" href="playground.css">
+  <script defer src="playground.js"></script>
+  <script defer src="site.js"></script>
+  <title>CFDeck · 一个窗口管理 Cloudflare</title>
+</head>
+<body>
+  <a href="#main" class="skip" data-i18n="skip">跳到正文</a>
+  <svg class="symbols" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+    <symbol id="arrow" viewBox="0 0 24 24"><path d="M6 18 18 6M6 6h12v12"/></symbol>
+    <symbol id="down" viewBox="0 0 24 24"><path d="M12 3v12m-5-5 5 5 5-5M4 15v3q0 3 3 3h10q3 0 3-3v-3"/></symbol>
+    <symbol id="play" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><path d="M10 8.5v7l6-3.5z" fill="currentColor" stroke-width="1"/></symbol>
+    <symbol id="tick" viewBox="0 0 24 24"><path d="m5 13 4 4 10-10"/></symbol>
+    <symbol id="github" viewBox="0 0 24 24">
+      <path stroke="none" fill="currentColor" d="M12 .6a11.7 11.7 0 0 0-3.7 22.8c.6.1.8-.3.8-.6v-2.2c-3.3.7-4-1.4-4-1.4-.5-1.3-1.3-1.7-1.3-1.7-1-.7.1-.7.1-.7 1.2.1 1.8 1.2 1.8 1.2 1 1.8 2.7 1.3 3.4 1 .1-.7.4-1.2.7-1.5-2.6-.3-5.3-1.3-5.3-5.8 0-1.3.4-2.3 1.2-3.1-.1-.3-.5-1.5.1-3.1 0 0 1-.3 3.2 1.2 2-.5 4-.5 6 0 2.2-1.5 3.2-1.2 3.2-1.2.6 1.6.2 2.8.1 3.1.8.8 1.2 1.8 1.2 3.1 0 4.5-2.7 5.5-5.3 5.8.4.4.8 1 .8 2v3.3c0 .3.2.7.8.6A11.7 11.7 0 0 0 12 .6Z"/>
+    </symbol>
+  </svg>
+  <header>
+    <nav class="wrap bar">
+      <a class="brand" href="#"><img src="icon.png" width="42" height="42" alt="">CFDeck</a>
+      <div class="links">
+        <a href="#try" data-i18n="try">在线体验</a><a href="#features" data-i18n="features">功能</a>
+        <a href="#privacy" data-i18n="privacy">隐私</a><a href="#download" data-i18n="download">下载</a>
       </div>
-    </footer>
-  </body>
+      <div class="actions">
+        <button id="language" type="button" aria-label="Switch to English" lang="en" hidden>EN</button>
+        <a class="github" href="https://github.com/barogram/CFDeck" aria-label="GitHub"><svg class="ic"><use href="#github"/></svg><span>GitHub</span></a>
+      </div>
+    </nav>
+  </header>
+  <main id="main">
+    <section class="masthead">
+      <div class="sky" aria-hidden="true"></div>
+      <div class="intro wrap">
+        <a class="news" data-link="release" href="https://github.com/barogram/CFDeck/releases/latest"><b data-version>v0.0.8</b><span data-i18n="news">Mac 支持自动更新</span><svg class="ic"><use href="#arrow"/></svg></a>
+        <h1><span data-i18n="hero">一个窗口管理</span> <em>Cloudflare</em></h1>
+        <p data-i18n="lead">在 Mac、iPhone 和 iPad 上查流量、改 DNS、管理部署。免费开源。</p>
+        <div class="cta">
+          <a class="button primary" href="#download"><svg class="ic"><use href="#down"/></svg><span data-i18n="get">下载 CFDeck</span></a>
+          <a class="button glass" href="#try"><svg class="ic"><use href="#play"/></svg><span data-i18n="try">在线体验</span></a>
+        </div>
+      </div>
+      <figure class="devices">
+        <a href="mac.webp" class="mac screenshot" data-label="zoomMac" aria-label="放大 Mac 概览截图">
+          <img src="mac.webp" width="1860" height="1395" fetchpriority="high" alt="Mac · CFDeck 概览" data-alt="mac">
+        </a>
+        <a href="phone.webp" class="phone screenshot" data-label="zoomPhone" aria-label="放大 iPhone 概览截图">
+          <img src="phone.webp" width="700" height="1522" alt="iPhone · CFDeck 概览" data-alt="phone">
+        </a>
+      </figure>
+    </section>
+
+    <section class="wrap block preview" id="try">
+      <div class="section-copy">
+        <h2 data-i18n="trialTitle">先在浏览器里试试</h2>
+        <p data-i18n="trialIntro">切换域名看流量，或到 DNS 里搜 blo，改一条记录。这里用的是示例数据，不用填 Token，刷新就能还原。</p>
+      </div>
+      <div id="playground"></div>
+      <noscript>在线体验需要 JavaScript。你也可以直接下载应用。</noscript>
+    </section>
+
+    <section class="wrap block" id="features">
+      <div class="section-copy">
+        <h2 data-i18n="featuresTitle">从发现问题到动手处理</h2>
+        <p data-i18n="featuresIntro">概览汇总全部域名近 24 小时的流量，也列出快到期的域名、异常的隧道和失败的部署。</p>
+      </div>
+      <div class="stories">
+        <article class="story records">
+          <div class="art" aria-hidden="true">
+            <div class="snippet search">
+              <div><svg class="ic" viewBox="0 0 24 24"><circle cx="10" cy="10" r="7"/><path d="m16 16 5 5"/></svg> blo<span class="caret"></span><kbd>⌘ K</kbd></div>
+              <div><b>A</b><span><mark>blo</mark>g.example.org</span><svg class="ic cloud" viewBox="0 0 24 24"><path d="M6 19a5 5 0 0 1-.5-10 7 7 0 0 1 13.6 2A4 4 0 1 1 19 19Z"/></svg></div>
+              <div><b>CNAME</b><span><mark>blo</mark>g.example.net</span></div>
+            </div>
+          </div>
+          <div class="story-text">
+            <h3 data-i18n="dnsTitle">不记得在哪个域名下？</h3>
+            <p data-i18n="dnsCopy">在 Mac 上按 ⌘K，输入一段名称或 IP，跨域名找到记录。改完就能查公共 DNS 返回了什么。</p>
+          </div>
+        </article>
+        <article class="story deploy">
+          <div class="art" aria-hidden="true">
+            <div class="snippet versions">
+              <div><strong>edge-api</strong><span>Workers</span></div>
+              <div class="split"><i></i><i></i></div>
+              <div><span>v12</span><b>95%</b><span>v13</span><b>5%</b></div>
+            </div>
+          </div>
+          <div class="story-text">
+            <h3 data-i18n="deployTitle">先给新版 Worker 5% 的流量</h3>
+            <p data-i18n="deployCopy">给两个版本分配流量，出问题就切回旧版。Pages 构建失败时，可以查日志、重试，或回滚生产部署。</p>
+          </div>
+        </article>
+        <article class="story files">
+          <div class="art" aria-hidden="true">
+            <div class="photo"><img src="sky.webp" width="1672" height="941" alt=""></div>
+            <div class="snippet markdown"><svg class="ic"><use href="#tick"/></svg>![sky](…/sky.webp)</div>
+          </div>
+          <div class="story-text">
+            <h3 data-i18n="filesTitle">截图直接贴进 R2</h3>
+            <p data-i18n="filesCopy">配好 S3 凭证和公开地址，粘贴或拖入图片，上传后复制 Markdown 链接，接着写文章。</p>
+          </div>
+        </article>
+      </div>
+      <div class="more">
+        <article><h3>Tunnel &amp; Access</h3><p data-i18n="network">查看隧道状态，管理公开主机名、私网路由和访问策略。</p></article>
+        <article><h3>Email Routing</h3><p data-i18n="mail">为新注册的服务生成邮箱别名，单独管理转发规则。</p></article>
+        <article><h3>Workers AI</h3><p data-i18n="ai">看今日用量，试一次向量化，或把一段录音转成文字。</p></article>
+      </div>
+    </section>
+
+    <section class="wrap block privacy" id="privacy">
+      <picture>
+        <source media="(prefers-color-scheme: dark)" srcset="icon-dark.png">
+        <img width="230" height="230" src="icon-light.png" alt="CFDeck">
+      </picture>
+      <div>
+        <h2 data-i18n="localTitle">账户留在你的设备上</h2>
+        <p data-i18n="localCopy">CFDeck 直接请求 Cloudflare，默认只读。需要修改资源时，可以单独为某个 Token 打开写入。应用不收集使用数据，也没有常驻后台进程。</p>
+        <p data-i18n="sync">配置默认加密保存在本机。想在设备间同步，可以手动选择 iCloud Drive 或 WebDAV。自动检查更新默认关闭。</p>
+        <div class="inline-links">
+          <a href="https://github.com/barogram/CFDeck/blob/main/SECURITY.md"><span data-i18n="security">安全说明</span> ↗</a>
+          <a href="https://github.com/barogram/CFDeck/blob/main/docs/token-permissions.md"><span data-i18n="permissions">Token 权限指南</span> ↗</a>
+        </div>
+      </div>
+    </section>
+
+    <section class="block download" id="download">
+      <div class="wrap">
+        <h2 data-i18n="get">下载 CFDeck</h2>
+        <p><span data-version>v0.0.8</span> · <a data-link="release" href="https://github.com/barogram/CFDeck/releases/latest" data-i18n="notes">更新记录</a> · MIT</p>
+        <div class="platforms">
+          <article>
+            <svg class="device-icon ic" viewBox="0 0 40 40"><rect x="3" y="6" width="34" height="23" rx="3"/><path d="M20 29v5m-7 0h14"/></svg>
+            <h3>Mac</h3>
+            <p>macOS 26+ · Apple silicon</p>
+            <a class="button primary" data-link="mac" href="https://github.com/barogram/CFDeck/releases/download/v0.0.8/CFDeck-0.0.8-macOS-arm64.dmg"><svg class="ic"><use href="#down"/></svg><span data-i18n="dmg">下载 DMG</span></a>
+            <p data-i18n="macInstall">打开 DMG，拖入「应用程序」。采用临时签名，未经 Apple 公证。</p>
+            <a data-link="macHash" href="https://github.com/barogram/CFDeck/releases/download/v0.0.8/CFDeck-0.0.8-macOS-arm64.dmg.sha256">SHA-256 ↗</a>
+          </article>
+          <article>
+            <svg class="device-icon ic" viewBox="0 0 40 40"><rect x="12" y="3" width="17" height="34" rx="4"/><path d="M18 7h5m-5 26h5"/></svg>
+            <h3>iPhone &amp; iPad</h3>
+            <p>iOS 26+ · iPadOS 26+</p>
+            <a class="button primary" data-link="ipa" href="https://github.com/barogram/CFDeck/releases/download/v0.0.8/CFDeck-0.0.8-unsigned.ipa"><svg class="ic"><use href="#down"/></svg><span data-i18n="ipa">下载 IPA</span></a>
+            <p data-i18n="phoneInstall">IPA 未签名。请用自己的开发者证书签名后再安装。</p>
+            <a data-link="ipaHash" href="https://github.com/barogram/CFDeck/releases/download/v0.0.8/SHA256SUMS">SHA-256 ↗</a>
+          </article>
+        </div>
+        <a href="https://github.com/barogram/CFDeck/blob/main/docs/getting-started.md"><span data-i18n="guide">安装与配置指南</span> ↗</a>
+      </div>
+    </section>
+  </main>
+  <footer class="wrap">
+    <a class="brand" href="#"><img src="icon.png" alt="" width="36" height="36">CFDeck</a>
+    <small data-i18n="independent">独立开源项目，与 Cloudflare 无隶属关系。</small>
+    <div class="inline-links"><a href="https://github.com/barogram/CFDeck">GitHub ↗</a><a href="https://github.com/barogram/CFDeck/issues"><span data-i18n="feedback">反馈问题</span> ↗</a></div>
+  </footer>
+  <dialog id="viewer">
+    <button type="button" aria-label="关闭" data-label="close">×</button>
+    <img alt="">
+  </dialog>
+</body>
 </html>

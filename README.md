@@ -2,7 +2,7 @@
 
 # CFDeck
 
-[简体中文](README.zh-CN.md) · [Website](https://cfdeck.bevelic.dev/) · [Download](https://github.com/barogram/CFDeck/releases/latest) · [Permissions](docs/token-permissions.md)
+[简体中文](README.zh-CN.md) · [Website](https://cfdeck.bevelic.dev/) · [Try online](https://cfdeck.bevelic.dev/#try) · [Download](https://github.com/barogram/CFDeck/releases/latest) · [Permissions](docs/token-permissions.md)
 
 **SwiftUI** · iOS 26+ · iPadOS 26+ · macOS 26+ (Apple silicon) · [MIT](LICENSE)
 
