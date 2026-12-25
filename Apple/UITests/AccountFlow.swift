@@ -81,6 +81,33 @@ final class AccountFlow: XCTestCase {
     XCTAssertFalse(app.secureTextFields["apiToken"].exists)
   }
 
+  @MainActor func testDNSProxyFilter() throws {
+    continueAfterFailure = false
+    let app = XCUIApplication()
+    app.launchArguments = ["-UITesting", "-EmptyWorkspace", "-SeedTestConnection", "-language", "en"]
+    app.launch()
+    let tab = app.buttons.matching(NSPredicate(format: "label CONTAINS[c] 'search'")).firstMatch
+    XCTAssertTrue(tab.waitForExistence(timeout: 12))
+    tab.tap()
+    let blog = app.staticTexts["blog.example.org"]
+    let cdn = app.staticTexts["cdn.example.org"]
+    XCTAssertTrue(blog.waitForExistence(timeout: 5))
+    XCTAssertTrue(cdn.exists)
+    let filter = app.buttons["dnsProxyFilter"]
+    filter.tap()
+    app.buttons["Proxied"].tap()
+    XCTAssertTrue(blog.waitForNonExistence(timeout: 4))
+    XCTAssertTrue(cdn.exists)
+    filter.tap()
+    app.buttons["DNS only"].tap()
+    XCTAssertTrue(cdn.waitForNonExistence(timeout: 4))
+    XCTAssertTrue(blog.exists)
+    filter.tap()
+    app.buttons["All"].tap()
+    XCTAssertTrue(cdn.waitForExistence(timeout: 4))
+    XCTAssertTrue(blog.exists)
+  }
+
   @MainActor func testSearchAndEditRecord() throws {
     continueAfterFailure = false
     let app = XCUIApplication()

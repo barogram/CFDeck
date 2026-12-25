@@ -33,7 +33,13 @@
           URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems?.first(where: {
             $0.name == "search"
           })?.value ?? ""
-        response = search.isEmpty || record["name"].string.contains(search) ? [record] : []
+        let edge: JSON = [
+          "id": "cdn", "type": "A", "name": "cdn.example.org", "content": "192.0.2.24",
+          "ttl": .number(1), "proxied": .bool(true), "proxiable": .bool(true),
+        ]
+        response = .array([record, edge].filter {
+          search.isEmpty || $0["name"].string.contains(search)
+        })
       case ("GET", "/client/v4/zones/site/dns_records/entry"): response = record
       case ("PATCH", "/client/v4/zones/site/dns_records/entry"):
         guard let data = request.httpBody else { throw DeckError.unexpected }

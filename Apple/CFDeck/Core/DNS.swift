@@ -13,6 +13,10 @@ struct DNSRecord: Codable, Identifiable, Hashable, Sendable {
   var tags: [String]?
   var modified_on: String?
   var data: [String: DNSValue]?
+
+  var proxyStatus: Bool? {
+    proxied ?? (proxiable == false ? false : nil)
+  }
 }
 enum DNSValue: Codable, Hashable, Sendable {
   case string(String)
@@ -59,7 +63,7 @@ enum DNSRules {
     if name == "@" { return root }
     if name != root && !name.hasSuffix("." + root) {
       guard !clean.contains(".") else {
-        throw DNSError(message: "名称不在当前区域 / Name is outside this zone")
+        throw DNSError(message: "记录名称不属于当前域名 / Name is outside this domain")
       }
       name += "." + root
     }

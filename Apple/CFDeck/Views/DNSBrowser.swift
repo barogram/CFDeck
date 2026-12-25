@@ -10,6 +10,7 @@ struct DNSBrowser: View {
   @State private var hits: [DNSHit] = []
   @State private var search = ""
   @State private var kind = ""
+  @State private var proxyFilter: Bool?
   @State private var loading = false
   @State private var pendingSearch = false
   @State private var message: String?
@@ -24,7 +25,12 @@ struct DNSBrowser: View {
   private var english: Bool { locale.language.languageCode?.identifier == "en" }
   private func text(_ zh: String, _ en: String) -> String { english ? en : zh }
   private var activeZone: Zone? { zone ?? zones.first { $0.id == selectedZone } }
+  private var visibleHits: [DNSHit] {
+    guard let proxyFilter else { return hits }
+    return hits.filter { $0.record.proxyStatus == proxyFilter }
+  }
   var body: some View {
+    let results = visibleHits
     List {
       Section {
         HStack {
@@ -44,8 +50,8 @@ struct DNSBrowser: View {
           }
         }
         if zone == nil {
-          Picker(text("区域", "Zone"), selection: $selectedZone) {
-            Text(text("全部区域", "All zones")).tag("")
+          Picker(text("域名", "Domain"), selection: $selectedZone) {
+            Text(text("全部域名", "All domains")).tag("")
             ForEach(zones) { Text($0.name).tag($0.id) }
           }.onChange(of: selectedZone) { _, _ in Task { await load() } }
         }
@@ -53,10 +59,17 @@ struct DNSBrowser: View {
           Text(text("全部类型", "All types")).tag("")
           ForEach(DNSRules.types, id: \.self) { Text($0).tag($0) }
         }.onChange(of: kind) { _, _ in Task { await load() } }
+        Picker(text("代理状态", "Proxy status"), selection: $proxyFilter) {
+          Text(text("全部", "All")).tag(nil as Bool?)
+          Text(text("已代理", "Proxied")).tag(true as Bool?)
+          Text(text("仅 DNS", "DNS only")).tag(false as Bool?)
+        }
+        .pickerStyle(.menu).accessibilityIdentifier("dnsProxyFilter")
+        .onChange(of: proxyFilter) { selection.removeAll() }
       }
       if let message { Section { Text(message).foregroundStyle(.orange).textSelection(.enabled) } }
       if loading { ProgressView() }
-      ForEach(hits) { hit in
+      ForEach(results) { hit in
         HStack {
           if api.allowWrites {
             Button {
@@ -78,10 +91,12 @@ struct DNSBrowser: View {
               .font(.callout.monospaced()).foregroundStyle(.secondary).lineLimit(2)
             HStack {
               Text(hit.record.ttl == 1 ? "TTL Auto" : "TTL \(hit.record.ttl)")
-              if hit.record.proxied == true {
+              if hit.record.proxyStatus == true {
                 Label(text("已代理", "Proxied"), systemImage: "cloud.fill").accessibilityIdentifier(
                   "recordProxied"
                 ).foregroundStyle(.orange)
+              } else if hit.record.proxyStatus == false {
+                Text(text("仅 DNS", "DNS only")).foregroundStyle(.secondary)
               }
             }.font(.caption)
           }.onTapGesture { editor = hit }
@@ -104,7 +119,11 @@ struct DNSBrowser: View {
             !api.allowWrites)
         }
       }
-      if !loading && hits.isEmpty { ContentUnavailableView.search(text: search) }
+      if !loading && results.isEmpty && message == nil {
+        ContentUnavailableView(
+          text("没有符合条件的记录", "No matching records"),
+          systemImage: "line.3.horizontal.decrease.circle")
+      }
     }
     .navigationTitle(zone?.name ?? text("DNS 记录", "DNS records"))
 
@@ -166,7 +185,8 @@ struct DNSBrowser: View {
       isPresented: $batchDelete
     ) {
       Button(text("删除所选记录", "Delete selected records"), role: .destructive) {
-        Task { await remove(hits.filter { selection.contains($0.id) }) }
+        let entries = results.filter { selection.contains($0.id) }
+        Task { await remove(entries) }
       }
     }
     .confirmationDialog(
@@ -185,7 +205,8 @@ struct DNSBrowser: View {
     guard api.allowWrites else { return }
     loading = true
     var failures: [String] = []
-    for hit in hits where selection.contains(hit.id) && hit.record.proxiable == true {
+    let entries = visibleHits.filter { selection.contains($0.id) && $0.record.proxiable == true }
+    for hit in entries {
       do {
         try await dnsVerifyZone(api, hit.zone)
         let path = "/zones/\(hit.zone.id)/dns_records/\(hit.record.id)"
@@ -256,7 +277,7 @@ struct DNSBrowser: View {
       selection = []
       if !failures.isEmpty {
         message =
-          text("部分区域未能读取\n", "Some zones could not be loaded\n") + failures.joined(separator: "\n")
+          text("部分域名的 DNS 记录未能加载\n", "Could not load DNS records for some domains\n") + failures.joined(separator: "\n")
       }
     } catch { message = error.localizedDescription }
   }
@@ -431,7 +452,7 @@ struct DNSTransfer: View {
       Section(t("导入 BIND 文件", "Import BIND file")) {
         Text(
           t(
-            "导入会向当前区域添加 DNS-only 记录。请先检查文件，移除 SOA 和根域名 NS 记录，并避免已有名称",
+            "导入会向当前域名添加仅 DNS 记录。请先检查文件，移除 SOA 和根域名 NS 记录，并避免已有名称",
             "Import adds DNS-only records. Review the file, remove SOA and apex NS records, and avoid existing names"
           ))
         Button(t("选择文件…", "Choose file…")) { importing = true }
@@ -466,7 +487,7 @@ struct DNSTransfer: View {
         } catch { self.error = error.localizedDescription }
       }
       .confirmationDialog(
-        t("向此区域添加文件中的记录？", "Add the records in this file to this zone?"), isPresented: $confirm
+        t("向此域名添加文件中的记录？", "Add the records in this file to this domain?"), isPresented: $confirm
       ) {
         Button(t("导入记录", "Import records")) { Task { await upload() } }
       } message: {
