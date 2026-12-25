@@ -14,12 +14,14 @@ struct SSLSettings: View {
   @State private var busy = false
   @State private var proposal: SSLProposal?
   @State private var detail: String?
+  @State private var creatingOrigin = false
   private var root: String { "/zones/\(zone.id)" }
   private func text(_ zh: String, _ en: String) -> String {
     locale.identifier.hasPrefix("en") ? en : zh
   }
   var body: some View {
     List {
+      ReadOnlyNotice(api: api)
       ForEach(Array(errors.enumerated()), id: \.offset) { _, issue in
         Text(issue).foregroundStyle(.red).font(.caption)
       }
@@ -28,8 +30,11 @@ struct SSLSettings: View {
           LabeledContent(
             text("模式", "Mode"),
             value: value == "auto" ? text("自动", "Automatic") : text("自定义", "Custom"))
-          if api.allowWrites && automatic["editable"] as? Bool != false {
-            Button(text("切换模式…", "Change mode…")) {
+          if automatic["editable"] as? Bool != false {
+            WriteButton(
+              api: api, title: text("切换模式…", "Change mode…"), icon: "slider.horizontal.3",
+              resume: true
+            ) {
               proposal = SSLProposal(
                 title: text("切换加密模式", "Change encryption mode"),
                 path: root + "/settings/ssl_automatic_mode", before: automatic,
@@ -41,12 +46,12 @@ struct SSLSettings: View {
         }
         if let mode, let value = mode["value"] as? String {
           LabeledContent("SSL/TLS", value: modeName(value))
-          if api.allowWrites && mode["editable"] as? Bool != false
+          if mode["editable"] as? Bool != false
             && automatic?["value"] as? String == "custom"
           {
             Menu(text("更改加密级别…", "Change encryption level…")) {
               ForEach(["off", "flexible", "full", "strict"], id: \.self) { next in
-                Button(modeName(next)) {
+                Button(modeName(next), systemImage: "lock.shield") {
                   proposal = SSLProposal(
                     title: modeName(next), path: root + "/settings/ssl", before: mode,
                     body: ["value": next], universal: false)
@@ -68,8 +73,11 @@ struct SSLSettings: View {
         if let universal, let enabled = universal["enabled"] as? Bool {
           LabeledContent(
             text("状态", "Status"), value: enabled ? text("已启用", "Enabled") : text("已停用", "Disabled"))
-          if api.allowWrites {
-            Button(enabled ? text("停用…", "Disable…") : text("启用…", "Enable…")) {
+          if universal["editable"] as? Bool != false {
+            WriteButton(
+              api: api, title: enabled ? text("停用…", "Disable…") : text("启用…", "Enable…"),
+              icon: "lock.shield", resume: true
+            ) {
               proposal = SSLProposal(
                 title: "Universal SSL", path: root + "/ssl/universal/settings", before: universal,
                 body: ["enabled": !enabled], universal: true)
@@ -90,6 +98,11 @@ struct SSLSettings: View {
         }
       }
       Section(text("源站证书", "Origin certificates")) {
+        WriteButton(
+          api: api, title: text("申请源站证书…", "Create origin certificate…"), icon: "plus", resume: true
+        ) {
+          creatingOrigin = true
+        }.disabled(busy)
         ForEach(Array(origin.enumerated()), id: \.offset) { _, item in
           certificate(item, origin: true)
         }
@@ -112,8 +125,16 @@ struct SSLSettings: View {
         }.disabled((edge.count < 50 && origin.count < 50) || busy)
       }
     }.navigationTitle("SSL/TLS")
+      .toolbar {
+        WriteButton(api: api, title: text("申请源站证书…", "Create origin certificate…"), resume: true) {
+          creatingOrigin = true
+        }.disabled(busy)
+      }
       .task { await load() }.refreshable { await load() }
       .overlay { if busy { ProgressView() } }
+      .sheet(isPresented: $creatingOrigin) {
+        OriginCertificateView(api: api, zone: zone) { await load() }
+      }
       .sheet(item: $proposal) { item in
         SSLConfirm(api: api, proposal: item, english: locale.identifier.hasPrefix("en")) {
           await load()
@@ -234,6 +255,7 @@ private struct SSLConfirm: View {
   var body: some View {
     NavigationStack {
       Form {
+        ReadOnlyNotice(api: api)
         Text(proposal.title)
         if proposal.universal && proposal.body["enabled"] as? Bool == false {
           Text(
