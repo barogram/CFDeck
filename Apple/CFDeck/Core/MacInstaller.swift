@@ -92,8 +92,12 @@
 
     // Catalyst 没有 Foundation.Process。只运行系统工具，参数不经 shell，不继承业务凭证。
     private static func run(_ executable: String, _ arguments: [String]) throws {
-      var argv = ([executable] + arguments).map { strdup($0) } + [nil]
-      var env = ["PATH=/usr/bin:/bin:/usr/sbin:/sbin", "HOME=" + NSHomeDirectory()].map { strdup($0) } + [nil]
+      let environment: [String] = ["PATH=/usr/bin:/bin:/usr/sbin:/sbin", "HOME=" + NSHomeDirectory()]
+      func pointers(_ values: [String]) -> [UnsafeMutablePointer<CChar>?] {
+        values.map { value in value.withCString { strdup($0) } } + [nil]
+      }
+      var argv = pointers([executable] + arguments)
+      var env = pointers(environment)
       defer { for p in argv + env { free(p) } }
       var pid: pid_t = 0
       guard posix_spawn(&pid, executable, nil, nil, &argv, &env) == 0 else { throw permission }

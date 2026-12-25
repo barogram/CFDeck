@@ -272,7 +272,7 @@ struct API: Sendable {
     req.httpBody = body
     if body != nil { req.setValue(contentType, forHTTPHeaderField: "Content-Type") }
     req.setValue("Bearer " + credential, forHTTPHeaderField: "Authorization")
-    req.setValue("CFDeck/0.0.7", forHTTPHeaderField: "User-Agent")
+    req.setValue("CFDeck/0.0.8", forHTTPHeaderField: "User-Agent")
     return req
   }
 
