@@ -201,12 +201,10 @@ struct SyncProfile: Codable, Equatable, Sendable {
 extension Account {
   // 设备的代理和写权限不随凭证跨设备传播。
   var portable: Account {
-    var copy = self
+    var copy = withoutWriteFlags
     copy.accountID = accountID.lowercased()
     copy.proxy = ""
     copy.applicationProxy = nil
-    for i in copy.tokens.indices { copy.tokens[i].writes = false }
-    for key in connections.keys { copy.connections[key]?.writes = false }
     return copy
   }
 }

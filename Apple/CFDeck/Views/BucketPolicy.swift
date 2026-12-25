@@ -13,11 +13,23 @@ struct BucketPolicy: View {
   @State private var error: String?
   @State private var editor: BucketRuleEditor?
   @State private var removing: Int?
+  @State private var requestID = UUID()
+  @State private var saving = false
   private func text(_ zh: String, _ en: String) -> String {
     locale.identifier.hasPrefix("en") ? en : zh
   }
   private var path: String {
     "/accounts/\(accountID)/r2/buckets/\(bucket.addingPercentEncoding(withAllowedCharacters:.alphanumerics) ?? "")/\(kind)"
+  }
+  private var addRule: some View {
+    let title =
+      kind == "cors"
+      ? text("添加 CORS 规则…", "Add CORS rule…")
+      : text("添加生命周期规则…", "Add lifecycle rule…")
+    return WriteButton(api: api, title: title, resume: true) {
+      guard loaded && !busy else { return }
+      editor = BucketRuleEditor(index: nil, rule: [:])
+    }.disabled(!loaded || busy)
   }
   var body: some View {
     List {
@@ -25,8 +37,9 @@ struct BucketPolicy: View {
         Picker(text("策略", "Policy"), selection: $kind) {
           Text("CORS").tag("cors")
           Text(text("生命周期", "Lifecycle")).tag("lifecycle")
-        }.pickerStyle(.segmented)
+        }.pickerStyle(.segmented).disabled(saving)
       }
+      ReadOnlyNotice(api: api)
       if let error {
         Section {
           Text(error).foregroundStyle(.red)
@@ -53,10 +66,10 @@ struct BucketPolicy: View {
               text("方法", "Methods"),
               value: (allowed["methods"] as? [String] ?? []).joined(separator: ", "))
           } else {
+            let prefix = (rule["conditions"] as? [String: Any])?["prefix"] as? String ?? ""
             LabeledContent(
               text("前缀", "Prefix"),
-              value: (rule["conditions"] as? [String: Any])?["prefix"] as? String
-                ?? text("整个桶", "Entire bucket"))
+              value: prefix.isEmpty ? text("整个桶", "Entire bucket") : prefix)
             LabeledContent(
               text("状态", "Status"),
               value: rule["enabled"] as? Bool == true
@@ -66,34 +79,40 @@ struct BucketPolicy: View {
                 .foregroundStyle(.orange)
             }
           }
-          if api.allowWrites {
-            HStack {
-              Button(text("编辑…", "Edit…")) { editor = BucketRuleEditor(index: index, rule: rule) }
-                .buttonStyle(.borderless)
-              Button(text("删除…", "Delete…"), role: .destructive) { removing = index }.buttonStyle(
-                .borderless)
-            }.disabled(busy)
-          }
+          HStack {
+            WriteButton(api: api, title: text("编辑…", "Edit…"), icon: "pencil", resume: true) {
+              editor = BucketRuleEditor(index: index, rule: rule)
+            }
+            Spacer()
+            WriteButton(api: api, title: text("删除…", "Delete…"), icon: "trash") { removing = index }
+          }.buttonStyle(.borderless).disabled(busy || !loaded)
         }
       }
       if loaded && rules.isEmpty {
-        ContentUnavailableView(
-          text("未设置规则", "No rules configured"), systemImage: "list.bullet.rectangle")
-      }
-      if api.allowWrites && loaded {
-        Button(text("添加规则…", "Add rule…"), systemImage: "plus") {
-          editor = BucketRuleEditor(index: nil, rule: [:])
-        }.disabled(busy)
+        EmptyResource(
+          title: text("未设置规则", "No rules configured"), systemImage: "list.bullet.rectangle"
+        ) {
+          addRule.accessibilityIdentifier("addEmptyRule")
+        }
       }
     }.navigationTitle(bucket)
-      .overlay { if busy { ProgressView() } }
-      .task { await load() }.refreshable { await load() }.onChange(of: kind) { _, _ in
-        loaded = false
-        Task { await load() }
+      .toolbar {
+        Button(text("刷新", "Refresh"), systemImage: "arrow.clockwise") { Task { await load() } }
+          .disabled(busy)
+        addRule.accessibilityIdentifier("addBucketRule")
       }
+      .overlay { if busy { ProgressView() } }
+      .refreshable { await load() }
+      .onChange(of: kind) { _, _ in
+        rules = []
+        loaded = false
+        removing = nil
+        editor = nil
+      }
+      .task(id: kind) { await load() }
       .sheet(item: $editor) { item in
         BucketRuleForm(
-          api: api, path: path, kind: kind, rule: item.rule, originalRules: rules,
+          api: api, bucket: bucket, path: path, kind: kind, rule: item.rule, originalRules: rules,
           expected: snapshot, index: item.index, english: locale.identifier.hasPrefix("en")
         ) { await load() }
       }
@@ -113,21 +132,29 @@ struct BucketPolicy: View {
       }
   }
   @MainActor private func load() async {
+    guard !saving else { return }
+    let current = kind
+    let id = UUID()
+    requestID = id
     busy = true
-    defer { busy = false }
+    defer { if requestID == id { busy = false } }
     error = nil
     do {
       let value = try await bucketRules(api, path)
-      rules = value
+      guard requestID == id, kind == current, !Task.isCancelled else { return }
       snapshot = try bucketFingerprint(value)
+      rules = value
       loaded = true
     } catch {
+      guard requestID == id, kind == current, !Task.isCancelled else { return }
       self.error = error.localizedDescription
+      rules = []
       loaded = false
     }
   }
   @MainActor private func remove(_ index: Int) async {
-    guard api.allowWrites, !busy, rules.indices.contains(index) else { return }
+    guard api.allowWrites, loaded, !busy, rules.indices.contains(index) else { return }
+    saving = true
     busy = true
     do {
       var next = rules
@@ -135,9 +162,11 @@ struct BucketPolicy: View {
       try await bucketSave(
         api, path, kind: kind, expected: snapshot, next: next,
         english: locale.identifier.hasPrefix("en"))
+      saving = false
       busy = false
       await load()
     } catch {
+      saving = false
       busy = false
       self.error = error.localizedDescription
     }
@@ -148,64 +177,9 @@ private struct BucketRuleEditor: Identifiable {
   let index: Int?
   let rule: [String: Any]
 }
-private func bucketFingerprint(_ rules: [[String: Any]]) throws -> Data {
-  try JSONSerialization.data(withJSONObject: rules, options: .sortedKeys)
-}
-private func bucketRules(_ api: API, _ path: String) async throws -> [[String: Any]] {
-  let data: Data
-  do { data = try await api.request("GET", path) } catch let issue as DeckError
-    where issue.status == 404 && path.hasSuffix("/cors")
-  {
-    _ = try await api.request("GET", String(path.dropLast(5)))
-    return []
-  }
-  let json = try JSONSerialization.jsonObject(with: data) as? [String: Any]
-  guard let result = json?["result"] as? [String: Any] ?? json else {
-    throw NSError(domain: "CFDeck", code: 1, userInfo: [NSLocalizedDescriptionKey: "无法读取存储桶策略"])
-  }
-  if result.isEmpty { return [] }
-  guard let rules = result["rules"] as? [[String: Any]] else {
-    throw NSError(domain: "CFDeck", code: 1, userInfo: [NSLocalizedDescriptionKey: "存储桶策略格式不受支持"])
-  }
-  return rules
-}
-private func bucketSave(
-  _ api: API, _ path: String, kind: String, expected: Data, next: [[String: Any]], english: Bool
-) async throws {
-  guard api.allowWrites else {
-    throw NSError(
-      domain: "CFDeck", code: 403,
-      userInfo: [
-        NSLocalizedDescriptionKey: english ? "Enable changes in account settings" : "请先在账户设置中允许修改"
-      ])
-  }
-  let current = try await bucketRules(api, path)
-  guard try bucketFingerprint(current) == expected else {
-    throw NSError(
-      domain: "CFDeck", code: 409,
-      userInfo: [
-        NSLocalizedDescriptionKey: english
-          ? "Policy changed. Refresh and review again." : "策略已发生变化，请刷新后重新核对"
-      ])
-  }
-  if kind == "cors" && next.isEmpty {
-    _ = try await api.request("DELETE", path)
-  } else {
-    _ = try await api.request(
-      "PUT", path, body: try JSONSerialization.data(withJSONObject: ["rules": next]))
-  }
-  let observed = try await bucketRules(api, path)
-  guard try bucketFingerprint(observed) == bucketFingerprint(next) else {
-    throw NSError(
-      domain: "CFDeck", code: 1,
-      userInfo: [
-        NSLocalizedDescriptionKey: english
-          ? "Change not confirmed. Refresh before retrying." : "尚未确认修改成功，请刷新后再决定是否重试"
-      ])
-  }
-}
 private struct BucketRuleForm: View {
   let api: API
+  let bucket: String
   let path: String
   let kind: String
   let rule: [String: Any]
@@ -228,7 +202,25 @@ private struct BucketRuleForm: View {
   @State private var archiveAfter = ""
   @State private var deletionMode = "Age"
   @State private var deleteDate = Date()
-  @State private var confirmed = false
+  @State private var loadedDate = false
+  @State private var reviewing = false
+  @State private var proposed: [[String: Any]] = []
+  private var autoDelete: Bool {
+    kind == "lifecycle" && enabled
+      && (deletionMode == "Date" || (deletionMode == "Age" && !deleteAfter.isEmpty))
+  }
+  private var summary: String {
+    if kind == "cors" {
+      return [bucket, origins, methods.sorted().joined(separator: ", ")].joined(separator: "\n")
+    }
+    let scope = prefix.isEmpty ? text("整个存储桶", "Entire bucket") : prefix
+    let removal =
+      autoDelete
+      ? text(
+        "\n匹配的已有和未来对象将按规则自动删除。",
+        "\nExisting and future matching objects will be deleted on schedule.") : ""
+    return bucket + " · " + id + "\n" + scope + removal
+  }
   @State private var busy = false
   @State private var error: String?
   private func text(_ zh: String, _ en: String) -> String { english ? en : zh }
@@ -236,10 +228,12 @@ private struct BucketRuleForm: View {
     NavigationStack {
       Form {
         TextField(text("规则名称", "Rule ID"), text: $id).textInputAutocapitalization(.never)
+          .accessibilityIdentifier("policyName")
         if kind == "cors" {
           TextField(
             text("允许来源，每行一个", "Allowed origins, one per line"), text: $origins, axis: .vertical
-          ).textInputAutocapitalization(.never).autocorrectionDisabled()
+          ).textInputAutocapitalization(.never).autocorrectionDisabled().accessibilityIdentifier(
+            "policyOrigins")
           Section(text("允许方法", "Allowed methods")) {
             ForEach(["GET", "HEAD", "PUT", "POST", "DELETE"], id: \.self) { method in
               Toggle(
@@ -292,17 +286,37 @@ private struct BucketRuleForm: View {
             )
           ).font(.caption).foregroundStyle(.orange)
         }
-        Toggle(text("已核对并确认保存", "Reviewed and confirm change"), isOn: $confirmed)
-        if let error { Text(error).foregroundStyle(.red) }
-      }.navigationTitle(kind == "cors" ? "CORS" : text("生命周期规则", "Lifecycle rule"))
+      }
+      .disabled(busy)
+      .scrollDismissesKeyboard(.immediately)
+      .navigationTitle(kind == "cors" ? "CORS" : text("生命周期规则", "Lifecycle rule"))
+      .alert(text("保存规则？", "Save rule?"), isPresented: $reviewing) {
+        Button(text("取消", "Cancel"), role: .cancel) {}
+        Button(text("确认保存", "Confirm save"), role: autoDelete ? .destructive : nil) {
+          Task { await save() }
+        }
+      } message: {
+        Text(summary)
+      }
+      .alert(
+        text("未能保存规则", "Could not save rule"),
+        isPresented: Binding(
+          get: { error != nil }, set: { if !$0 { error = nil } }
+        )
+      ) {
+        Button(text("好", "OK")) { error = nil }
+      } message: {
+        Text(error ?? "")
+      }
+      .interactiveDismissDisabled(busy)
         .task { populate() }
         .toolbar {
           ToolbarItem(placement: .cancellationAction) {
             Button(text("取消", "Cancel")) { dismiss() }.disabled(busy)
           }
           ToolbarItem(placement: .confirmationAction) {
-            Button(text("保存", "Save")) { Task { await save() } }.disabled(
-              busy || !confirmed || !api.allowWrites)
+          Button(text("保存", "Save")) { review() }
+            .disabled(busy || !api.allowWrites).accessibilityIdentifier("savePolicy")
           }
         }
     }
@@ -337,9 +351,12 @@ private struct BucketRuleForm: View {
       archiveAfter = age((rule["storageClassTransitions"] as? [[String: Any]])?.first)
       let condition =
         (rule["deleteObjectsTransition"] as? [String: Any])?["condition"] as? [String: Any]
+      let fractional = ISO8601DateFormatter()
+      fractional.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
       if let date = condition?["date"] as? String,
-        let value = ISO8601DateFormatter().date(from: date)
+        let value = ISO8601DateFormatter().date(from: date) ?? fractional.date(from: date)
       {
+        loadedDate = true
         deletionMode = "Date"
         deleteDate = value
       } else {
@@ -356,11 +373,11 @@ private struct BucketRuleForm: View {
       throw invalid(
         text("天数需为 0 至 36500 之间的正数", "Days must be greater than zero and at most 36500"))
     }
-    return ["condition": ["type": "Age", "maxAge": Int(days * 86400)]]
+    let seconds = Int((days * 86400).rounded())
+    guard seconds > 0 else { throw invalid(text("时间不能少于一秒", "Enter at least one second")) }
+    return ["condition": ["type": "Age", "maxAge": seconds]]
   }
-  @MainActor private func save() async {
-    busy = true
-    defer { busy = false }
+  private func review() {
     do {
       var nextRule = rule
       let identifier = id.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -403,8 +420,30 @@ private struct BucketRuleForm: View {
           nextRule["maxAgeSeconds"] = seconds
         }
       } else {
+        if let deletion = rule["deleteObjectsTransition"], age(deletion).isEmpty,
+          !loadedDate
+        {
+          throw invalid(
+            text(
+              "无法识别原有删除条件，请在 Cloudflare 核对",
+              "Review the unsupported deletion condition in Cloudflare."))
+        }
+        if let abort = rule["abortMultipartUploadsTransition"], age(abort).isEmpty {
+          throw invalid(
+            text("无法识别分片保留条件，请在 Cloudflare 核对", "Review the multipart condition in Cloudflare."))
+        }
+        if let transitions = rule["storageClassTransitions"] as? [[String: Any]],
+          transitions.count > 1 || transitions.contains(where: { age($0).isEmpty })
+        {
+          throw invalid(
+            text(
+              "此规则包含其他存储转换条件，请在 Cloudflare 编辑",
+              "Edit this advanced storage transition in Cloudflare."))
+        }
         nextRule["enabled"] = enabled
-        nextRule["conditions"] = ["prefix": prefix]
+        var conditions = rule["conditions"] as? [String: Any] ?? [:]
+        conditions["prefix"] = prefix
+        nextRule["conditions"] = conditions
         if deletionMode == "Date" {
           nextRule["deleteObjectsTransition"] = [
             "condition": ["type": "Date", "date": ISO8601DateFormatter().string(from: deleteDate)]
@@ -418,13 +457,32 @@ private struct BucketRuleForm: View {
         if var transition = try ageCondition(archiveAfter) {
           transition["storageClass"] = "InfrequentAccess"
           nextRule["storageClassTransitions"] = [transition]
-        } else {
+        } else if let transitions = rule["storageClassTransitions"] as? [[String: Any]],
+          transitions.count == 1, !age(transitions.first).isEmpty
+        {
           nextRule.removeValue(forKey: "storageClassTransitions")
+        }
+        guard
+          nextRule["deleteObjectsTransition"] != nil
+            || nextRule["abortMultipartUploadsTransition"] != nil
+            || (nextRule["storageClassTransitions"] as? [[String: Any]])?.isEmpty == false
+        else {
+          throw invalid(text("请至少设置一个生命周期动作", "Choose at least one lifecycle action"))
         }
       }
       var next = originalRules
       if let index { next[index] = nextRule } else { next.append(nextRule) }
-      try await bucketSave(api, path, kind: kind, expected: expected, next: next, english: english)
+      proposed = next
+      reviewing = true
+    } catch { self.error = error.localizedDescription }
+  }
+  @MainActor private func save() async {
+    guard !busy, api.allowWrites, !proposed.isEmpty else { return }
+    busy = true
+    defer { busy = false }
+    do {
+      try await bucketSave(
+        api, path, kind: kind, expected: expected, next: proposed, english: english)
       await refresh()
       dismiss()
     } catch { self.error = error.localizedDescription }

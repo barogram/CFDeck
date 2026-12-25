@@ -6,8 +6,23 @@ struct ObjectCredentials: Sendable {
   let accessKey: String
   let secretKey: String
   let publicOrigin: String
-  let allowWrites: Bool
-  var proxy = ""
+  private let initialWrites: Bool
+  let permission: WriteAccess?
+  var allowWrites: Bool { permission?.enabled ?? initialWrites }
+  var proxy: String
+
+  init(
+    accountID: String, accessKey: String, secretKey: String, publicOrigin: String, allowWrites: Bool,
+    proxy: String = "", permission: WriteAccess? = nil
+  ) {
+    self.accountID = accountID
+    self.accessKey = accessKey
+    self.secretKey = secretKey
+    self.publicOrigin = publicOrigin
+    self.initialWrites = allowWrites
+    self.proxy = proxy
+    self.permission = permission
+  }
 }
 struct R2Object: Identifiable, Sendable {
   let key: String

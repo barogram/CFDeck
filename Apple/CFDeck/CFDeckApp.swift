@@ -218,7 +218,7 @@ struct FilesLink: View {
         credentials: ObjectCredentials(
           accountID: account.accountID, accessKey: c.accessKey, secretKey: c.secret,
           publicOrigin: c.resource == bucket ? c.origin : "", allowWrites: c.writes,
-          proxy: account.effectiveProxy), bucket: bucket)
+          proxy: account.effectiveProxy, permission: account.writeAccess[.connection(.r2)]), bucket: bucket)
     } else {
       ConfigureAccount(account: account, feature: "R2 S3")
     }

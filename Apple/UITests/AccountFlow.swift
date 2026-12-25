@@ -1,6 +1,67 @@
 import XCTest
 
 final class AccountFlow: XCTestCase {
+  @MainActor func testReadOnlyBucketRule() throws {
+    continueAfterFailure = false
+    let app = XCUIApplication()
+    app.launchArguments = [
+      "-UITesting", "-EmptyWorkspace", "-SeedTestConnection", "-ReadOnlyFixture",
+      "-OverviewFixtures", "-language", "zh-Hans",
+    ]
+    app.launch()
+    let services = app.buttons["服务"]
+    XCTAssertTrue(services.waitForExistence(timeout: 12))
+    services.tap()
+    let buckets = app.buttons["R2 存储桶"]
+    for _ in 0..<3 where !buckets.isHittable { app.swipeUp() }
+    XCTAssertTrue(buckets.waitForExistence(timeout: 5))
+    buckets.tap()
+    let bucket = app.buttons["assets"]
+    XCTAssertTrue(bucket.waitForExistence(timeout: 5))
+    bucket.tap()
+    let policies = app.buttons["bucketRules"]
+    XCTAssertTrue(policies.waitForExistence(timeout: 5))
+    policies.tap()
+    let add = app.buttons["addEmptyRule"]
+    XCTAssertTrue(add.waitForExistence(timeout: 5))
+    XCTAssertTrue(add.isEnabled)
+    XCTAssertTrue(add.label.contains("CORS"))
+    XCTAssertGreaterThan(add.frame.width, add.frame.height)
+    let empty = XCTAttachment(screenshot: app.screenshot())
+    empty.name = "Read-only CORS with add action"
+    empty.lifetime = .keepAlways
+    self.add(empty)
+    add.tap()
+    let writes = app.switches["allowLocalWrites"]
+    XCTAssertTrue(writes.waitForExistence(timeout: 5))
+    XCTAssertEqual(writes.value as? String, "0")
+    writes.coordinate(withNormalizedOffset: CGVector(dx: 0.92, dy: 0.5)).tap()
+    XCTAssertEqual(writes.value as? String, "1")
+    app.buttons["saveAccess"].tap()
+    let name = app.textFields["policyName"]
+    XCTAssertTrue(name.waitForExistence(timeout: 5))
+    name.tap()
+    name.typeText("test-refactor-cors")
+    let origins = app.descendants(matching: .any).matching(identifier: "policyOrigins").firstMatch
+    XCTAssertTrue(origins.waitForExistence(timeout: 4))
+    origins.tap()
+    origins.typeText("https://blog.example.org")
+    app.buttons["savePolicy"].tap()
+    let confirm = app.alerts.buttons["确认保存"]
+    XCTAssertTrue(confirm.waitForExistence(timeout: 4))
+    confirm.tap()
+    XCTAssertTrue(app.staticTexts["test-refactor-cors"].waitForExistence(timeout: 6))
+    app.buttons["生命周期"].tap()
+    XCTAssertTrue(add.waitForExistence(timeout: 5))
+    XCTAssertTrue(add.isEnabled)
+    XCTAssertTrue(add.label.contains("生命周期"))
+    XCTAssertGreaterThan(add.frame.width, add.frame.height)
+    let screen = XCTAttachment(screenshot: app.screenshot())
+    screen.name = "Empty lifecycle rules with add action"
+    screen.lifetime = .keepAlways
+    self.add(screen)
+  }
+
   @MainActor func testUpdatePreferences() throws {
     continueAfterFailure = false
     let app = XCUIApplication()

@@ -24,11 +24,7 @@ struct ResourceEditor: View {
   var body: some View {
     NavigationStack {
       Form {
-        if !endpoint.api.allowWrites {
-          Text(
-            text("此凭证只读，请先在账户设置中允许修改", "Read-only credential. Enable changes in account settings")
-          ).foregroundStyle(.secondary)
-        }
+        ReadOnlyNotice(api: endpoint.api)
         ForEach(draft.fields) { field in
           input(field).disabled(busy || !endpoint.api.allowWrites || field.immutable)
         }

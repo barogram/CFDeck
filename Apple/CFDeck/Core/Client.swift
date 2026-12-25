@@ -64,6 +64,7 @@ struct Account: Codable, Identifiable, Equatable, Sendable {
   var proxy = ""
   // 仅运行时注入，编辑账户时不能把应用代理写回单个账户。
   var applicationProxy: String?
+  var writeAccess: [WriteTarget: WriteAccess] = [:]
   var effectiveProxy: String { applicationProxy ?? proxy }
   private enum CodingKeys: String, CodingKey {
     case id, label, accountID, tokens, connections, proxy
@@ -76,7 +77,9 @@ struct Account: Codable, Identifiable, Equatable, Sendable {
 
   func api(_ product: Product) -> API? {
     guard let key = token(for: product) else { return nil }
-    return API(accountID: accountID, secret: key.secret, allowWrites: key.writes, proxy: effectiveProxy)
+    return API(
+      accountID: accountID, secret: key.secret, allowWrites: key.writes, proxy: effectiveProxy,
+      permission: writeAccess[.token(key.id)])
   }
 
   func integration(_ kind: Integration) -> API? {
@@ -91,13 +94,14 @@ struct Account: Codable, Identifiable, Equatable, Sendable {
     }
     return API(
       accountID: accountID, secret: c.secret, allowWrites: c.writes, proxy: effectiveProxy, base: base,
-      connection: c)
+      connection: c, permission: writeAccess[.connection(kind)])
   }
 
   func validate() throws {
     guard !label.trimmed.isEmpty,
       accountID.range(of: #"^[a-fA-F0-9]{32}$"#, options: .regularExpression) != nil
     else { throw DeckError("请输入名称和 32 位账户 ID", "Enter a name and a 32-digit account ID") }
+    guard Set(tokens.map(\.id)).count == tokens.count else { throw DeckError.conflict }
     var used = Set<Product>()
     guard tokens.filter(\.isDefault).count <= 1 else {
       throw DeckError("只能设置一个默认 Token", "Choose one default token")
@@ -191,7 +195,23 @@ final class NoRedirect: NSObject, URLSessionTaskDelegate, Sendable {
 
 struct API: Sendable {
   let accountID, secret: String
-  let allowWrites: Bool
+  private let initialWrites: Bool
+  let permission: WriteAccess?
+  var allowWrites: Bool { permission?.enabled ?? initialWrites }
+
+  init(
+    accountID: String, secret: String, allowWrites: Bool, proxy: String = "",
+    base: String = "https://api.cloudflare.com/client/v4", connection: Connection? = nil,
+    permission: WriteAccess? = nil
+  ) {
+    self.accountID = accountID
+    self.secret = secret
+    initialWrites = allowWrites
+    self.proxy = proxy
+    self.base = base
+    self.connection = connection
+    self.permission = permission
+  }
   var proxy = ""
   var base = "https://api.cloudflare.com/client/v4"
   var connection: Connection?
@@ -342,10 +362,14 @@ struct API: Sendable {
         }
       }
       switch status {
-      case 401, 403:
+      case 401:
         throw DeckError(
-          "授权失败（\(code)），请检查 Token、账户和资源范围",
-          "Access denied (\(code)). Check credentials and scope.", status: status)
+          "服务端验证失败（HTTP 401 · \(code)），请检查凭证是否有效",
+          "Authentication failed (HTTP 401 · \(code)). Check your credentials.", status: status)
+      case 403:
+        throw DeckError(
+          "服务端授权失败（HTTP 403 · \(code)），请检查云端权限和资源范围",
+          "Server denied access (HTTP 403 · \(code)). Check provider permissions and scope.", status: status)
       case 429: throw DeckError("请求过于频繁，请稍后重试", "Rate limit reached. Retry later.", status: status)
       default: throw DeckError("\(code) · \(detail)", "\(code) · \(detail)", status: status)
       }

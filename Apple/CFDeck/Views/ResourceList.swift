@@ -42,6 +42,46 @@ struct ResourceList: View {
       return IdentifiedRow(id: key.isEmpty ? "index-\(index)" : "id-" + key, value: row)
     }
   }
+  private var addTitle: String {
+    switch kind {
+    case .zones: return l.t("添加站点…", "Add site…")
+    case .buckets: return l.t("创建存储桶…", "Create bucket…")
+    case .workers: return l.t("创建 Worker…", "Create Worker…")
+    case .pages: return l.t("创建项目…", "Create project…")
+    case .bucketDomains, .workerDomains, .pageDomains: return l.t("绑定域名…", "Connect domain…")
+    case .workerRoutes, .routes: return l.t("添加路由…", "Add route…")
+    case .gateways: return l.t("创建网关…", "Create gateway…")
+    case .routeVersions: return l.t("创建版本…", "Create version…")
+    case .aliases: return l.t("添加别名…", "Add alias…")
+    case .secrets: return l.t("添加加密变量…", "Add secret…")
+    default: return l.t("添加…", "Add…")
+    }
+  }
+  @ViewBuilder private var addButton: some View {
+    if kind.create != nil
+      && (mail == nil || (page > 0 && rows.isEmpty && account.api(.domains) != nil))
+    {
+      WriteButton(api: endpoint.api, title: addTitle, resume: true) { adding = true }
+        .disabled(busy)
+    }
+  }
+  @ViewBuilder private var relatedAction: some View {
+    if mail != nil && rows.isEmpty && account.api(.domains) == nil {
+      NavigationLink(l.t("配置站点凭证", "Set up site credentials")) {
+        ConfigureAccount(account: account, feature: Product.domains.rawValue)
+      }
+    } else if kind == .pageBuilds {
+      NavigationLink(l.t("构建与部署设置", "Build & deployment settings")) {
+        PagesBuildSettings(
+          controls: PagesControls(
+            api: endpoint.api, project: (endpoint.path as NSString).deletingLastPathComponent))
+      }
+    } else if kind == .scripts {
+      NavigationLink(l.t("管理 Workers", "Manage Workers")) {
+        ResourceList(account: account, endpoint: Endpoint(.workers, api: endpoint.api))
+      }
+    }
+  }
   var body: some View {
     List {
       if !error.isEmpty {
@@ -50,12 +90,10 @@ struct ResourceList: View {
           Button(l.t("重试", "Retry")) { Task { await load() } }
         }
       }
-      if !endpoint.api.allowWrites && mail == nil
-        && (kind.canDelete || kind.create != nil || kind.update != nil)
-      {
-        Label(l.t("此 Token 已设为只读", "Read-only token"), systemImage: "lock").font(.footnote)
-          .foregroundStyle(.secondary)
+      if mail == nil && (kind.canDelete || kind.create != nil || kind.update != nil) {
+        ReadOnlyNotice(api: endpoint.api)
       }
+      if !rows.isEmpty && query.isEmpty { relatedAction }
       ForEach(identified) { entry in
         let item = entry.value
         NavigationLink {
@@ -80,9 +118,12 @@ struct ResourceList: View {
         ProgressView().frame(maxWidth: .infinity)
       } else if more {
         Button(l.t("载入更多", "Load more")) { Task { await load(next: true) } }
-      } else if filtered.isEmpty && error.isEmpty {
+      } else if filtered.isEmpty && error.isEmpty && page > 0 {
         if query.isEmpty {
-          ContentUnavailableView(l.t("暂无资源", "No resources"), systemImage: "tray")
+          EmptyResource(title: l.t("暂无资源", "No resources"), systemImage: "tray") {
+            addButton
+            relatedAction
+          }
         } else {
           ContentUnavailableView.search(text: query)
         }
@@ -98,9 +139,7 @@ struct ResourceList: View {
     .toolbar {
       Button(l.t("刷新", "Refresh"), systemImage: "arrow.clockwise") { Task { await load() } }
         .disabled(busy)
-      if mail == nil && kind.create != nil && endpoint.api.allowWrites {
-        Button(l.t("添加…", "Add…"), systemImage: "plus") { adding = true }.disabled(busy)
-      }
+      if mail == nil { addButton.accessibilityIdentifier("addResource") }
     }
     .sheet(isPresented: $adding) {
       ResourceEditor(endpoint: endpoint, row: nil) { Task { await load() } }
@@ -189,13 +228,18 @@ struct ResourceDetail: View {
       }
       if !status.isEmpty { Text(status).foregroundStyle(.secondary) }
       if !id.isEmpty {
+        if kind.canDelete || kind.update != nil
+          || [.versions, .routeVersions, .scripts].contains(kind)
+        {
+          ReadOnlyNotice(api: api)
+        }
         connections
         actions
       }
       facts
-      if api.allowWrites && kind.canDelete && !id.isEmpty && error.isEmpty {
+      if kind.canDelete && !id.isEmpty && error.isEmpty {
         Section {
-          Button(l.t("删除…", "Delete…"), role: .destructive) {
+          WriteButton(api: api, title: l.t("删除…", "Delete…"), icon: "trash") {
             confirmation = ""
             pending = .remove
           }
@@ -205,8 +249,10 @@ struct ResourceDetail: View {
     .disabled(busy)
     .navigationTitle(title).navigationBarTitleDisplayMode(.inline)
     .toolbar {
-      if api.allowWrites && kind.update != nil && !id.isEmpty && error.isEmpty {
-        Button(l.t("编辑…", "Edit…")) { edit = true }.disabled(busy)
+      if kind.update != nil && !id.isEmpty && error.isEmpty {
+        WriteButton(api: api, title: l.t("编辑…", "Edit…"), icon: "pencil", resume: true) {
+          edit = true
+        }.disabled(busy)
       }
     }
     .sheet(isPresented: $edit) {
@@ -269,7 +315,7 @@ struct ResourceDetail: View {
         link(.bucketDomains)
         NavigationLink(l.t("CORS 与生命周期", "CORS & lifecycle")) {
           BucketPolicy(api: api, bucket: id, accountID: account.accountID)
-        }
+        }.accessibilityIdentifier("bucketRules")
       }
       UsageCard(api: api, metric: .bucket(id))
     case .scripts, .workers:
@@ -319,22 +365,29 @@ struct ResourceDetail: View {
     }
   }
   @ViewBuilder private var actions: some View {
-    if api.allowWrites {
-      switch kind {
-      case .versions, .routeVersions:
-        Button(Operation.deploy.title(l) + "…") { pending = .deploy }.disabled(snapshot == nil)
-      case .pageBuilds:
-        Button(Operation.retry.title(l) + "…") { pending = .retry }
-        if item["environment"].string == "production"
-          && item["latest_stage"]["status"].string == "success"
-        {
-          Button(Operation.rollback.title(l) + "…") { pending = .rollback }.disabled(
-            snapshot == nil)
-        }
-      case .pageDomains:
-        Button(Operation.check.title(l) + "…") { pending = .check }
-      default: EmptyView()
+    switch kind {
+    case .versions, .routeVersions:
+      WriteButton(api: api, title: Operation.deploy.title(l) + "…", icon: "arrow.up.doc") {
+        pending = .deploy
+      }.disabled(api.allowWrites && snapshot == nil)
+    case .pageBuilds:
+      WriteButton(api: api, title: Operation.retry.title(l) + "…", icon: "arrow.clockwise") {
+        pending = .retry
       }
+      if item["environment"].string == "production"
+        && item["latest_stage"]["status"].string == "success"
+      {
+        WriteButton(
+          api: api, title: Operation.rollback.title(l) + "…", icon: "arrow.uturn.backward"
+        ) {
+          pending = .rollback
+        }.disabled(api.allowWrites && snapshot == nil)
+      }
+    case .pageDomains:
+      WriteButton(api: api, title: Operation.check.title(l) + "…", icon: "checkmark") {
+        pending = .check
+      }
+    default: EmptyView()
     }
   }
   private var keys: [String] {
@@ -387,7 +440,7 @@ struct ResourceDetail: View {
         guard kind.identifier(result) == kind.identifier(row) else { throw DeckError.conflict }
         live = result
       }
-      if api.allowWrites && [.versions, .routeVersions, .pageBuilds].contains(kind) {
+      if [.versions, .routeVersions, .pageBuilds].contains(kind) {
         let prior = try await revision()
         if prior != .null { snapshot = prior }
       }

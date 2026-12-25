@@ -8,9 +8,13 @@
       "id": "entry", "type": "A", "name": "blog.example.org", "content": "192.0.2.16",
       "ttl": .number(1), "proxied": .bool(false), "proxiable": .bool(true),
     ]
+    private var bucketPolicies: [String: JSON] = [
+      "cors": [], "lifecycle": [],
+    ]
     func reply(_ request: URLRequest, accountID: String) throws -> Data {
       guard let url = request.url else { throw DeckError.unexpected }
       let path = url.path
+      let bucketPath = "/client/v4/accounts/" + accountID + "/r2/buckets/assets"
       let zone: JSON = [
         "id": "site", "name": "example.org", "status": "active",
         "account": ["id": .string(accountID)],
@@ -103,6 +107,18 @@
         response = [["name": "@cf/baai/bge-base-en-v1.5"]]
       case ("GET", _) where path.hasSuffix("/cfd_tunnel"):
         response = [["id": "edge", "name": "home", "status": "healthy"]]
+      case ("GET", _) where path == bucketPath:
+        response = ["name": "assets", "location": "APAC", "storage_class": "Standard"]
+      case ("GET", _) where path == bucketPath + "/cors" || path == bucketPath + "/lifecycle":
+        response = ["rules": bucketPolicies[url.lastPathComponent] ?? []]
+      case ("PUT", _) where path == bucketPath + "/cors" || path == bucketPath + "/lifecycle":
+        guard let body = request.httpBody,
+          case .array(let rules) = try JSON(data: body)["rules"] else { throw DeckError.unexpected }
+        bucketPolicies[url.lastPathComponent] = .array(rules)
+        response = [:]
+      case ("DELETE", _) where path == bucketPath + "/cors" || path == bucketPath + "/lifecycle":
+        bucketPolicies[url.lastPathComponent] = []
+        response = [:]
       case ("GET", _) where path.hasSuffix("/r2/buckets"):
         response = ["buckets": [["name": "assets"], ["name": "archive"]]]
       case ("GET", _) where path.hasSuffix("/workers/workers"):

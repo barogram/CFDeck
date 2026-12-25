@@ -10,11 +10,38 @@ extension Locale {
 @Observable @MainActor final class Session {
   private(set) var revision = UUID()
   private(set) var workspace = Workspace() {
-    didSet { if workspace.active != oldValue.active { revision = UUID() } }
+    didSet {
+      let account = workspace.active
+      if account?.withoutWriteFlags == oldValue.active?.withoutWriteFlags {
+        for (target, value) in account?.writeFlags ?? [:] { grants[target]?.set(value) }
+      } else {
+        for access in grants.values { access.set(false) }
+        grants.removeAll()
+        if let account {
+          for (target, value) in account.writeFlags {
+            grants[target] = WriteAccess(owner: account.id, target: target, enabled: value)
+          }
+        }
+        revision = UUID()
+      }
+    }
   }
   var loadError: String?
   var loaded = false
-  var active: Account? { workspace.active }
+  private var grants: [WriteTarget: WriteAccess] = [:]
+  var active: Account? {
+    var account = workspace.active
+    account?.writeAccess = grants
+    return account
+  }
+
+  func permit(_ permission: WriteAccess) throws {
+    guard var account = workspace.active, account.id == permission.owner,
+      grants[permission.target] === permission
+    else { throw DeckError.conflict }
+    try account.setWrites(true, for: permission.target)
+    try save(account)
+  }
   let updates = UpdateManager()
   var updateProxy: String {
     workspace.appProxy?.enabled == true ? workspace.appProxy?.address ?? "" : ""
@@ -35,7 +62,7 @@ extension Locale {
           if ProcessInfo.processInfo.arguments.contains("-SeedTestConnection") {
             let seed = Seed(
               accountID: String(repeating: "a", count: 32), token: "local-fixture",
-              allowWrites: true)
+              allowWrites: !ProcessInfo.processInfo.arguments.contains("-ReadOnlyFixture"))
             _ = try store.applying(seed, to: Workspace())
           } else {
             try store.save(Workspace())
@@ -71,6 +98,7 @@ extension Locale {
   func save(_ draft: Account) throws {
     var account = draft
     account.applicationProxy = nil
+    account.writeAccess = [:]
     try account.validate()
     try persist { state in
       if let i = state.accounts.firstIndex(where: { $0.id == account.id }) {
@@ -348,11 +376,20 @@ struct AccountEditor: View {
   @Environment(\.locale) private var l
   @Environment(\.dismiss) private var dismiss
   @State var account: Account
+  @State private var original: Account?
+  @State private var initialized = false
   @State private var token: Token?
   @State private var integration: Integration?
   @State private var error = ""
   @State private var checks = [UUID: String]()
   @State private var busy = false
+  private func localState(_ enabled: Bool) -> some View {
+    Label(
+      enabled ? l.t("本机可写", "Writes enabled") : l.t("本机只读", "Read-only here"),
+      systemImage: enabled ? "pencil" : "lock"
+    )
+    .font(.caption).foregroundStyle(.secondary)
+  }
   private var existing: Bool { session.workspace.accounts.contains { $0.id == account.id } }
   var body: some View {
     NavigationStack {
@@ -369,7 +406,11 @@ struct AccountEditor: View {
               token = entry
             } label: {
               VStack(alignment: .leading, spacing: 4) {
-                Text(entry.label.isEmpty ? l.t("默认 Token", "Default token") : entry.label)
+                HStack {
+                  Text(entry.label.isEmpty ? l.t("默认 Token", "Default token") : entry.label)
+                  Spacer()
+                  localState(entry.writes)
+                }
                 Text(
                   entry.isDefault && entry.allFeatures
                     ? l.t("全部未单独分配的功能", "All unassigned features")
@@ -393,8 +434,9 @@ struct AccountEditor: View {
         } footer: {
           Text(
             l.t(
-              "专用 Token 优先。权限由 Cloudflare 决定。",
-              "Dedicated tokens take priority. Cloudflare controls permissions."))
+              "专用 Token 优先。本机允许写入后，仍需 Cloudflare 授权。",
+              "Dedicated tokens take priority. Enabling local changes still requires Cloudflare permission."
+            ))
         }
         Section(l.t("存储与集成", "Storage & integrations")) {
           ForEach(Integration.allCases) { kind in
@@ -404,6 +446,7 @@ struct AccountEditor: View {
               HStack {
                 Text(kind.rawValue)
                 Spacer()
+                if let credential = account.connections[kind] { localState(credential.writes) }
                 Image(
                   systemName: account.connections[kind] == nil
                     ? "plus.circle" : "checkmark.circle.fill")
@@ -423,12 +466,26 @@ struct AccountEditor: View {
         if !error.isEmpty { Section { Text(error).foregroundStyle(.red) } }
       }
       .navigationTitle(l.t("账户设置", "Account settings")).navigationBarTitleDisplayMode(.inline)
+      .onAppear {
+        guard !initialized else { return }
+        initialized = true
+        original = session.workspace.accounts.first { $0.id == account.id }
+        if let original { account = original }
+      }
       .textInputAutocapitalization(.never).autocorrectionDisabled()
       .toolbar {
         ToolbarItem(placement: .cancellationAction) { Button(l.t("取消", "Cancel")) { dismiss() } }
         ToolbarItem(placement: .confirmationAction) {
           Button(l.t("保存", "Save")) {
             do {
+              // 其他窗口可能已撤销写入，旧草稿不能将其重新打开。
+              guard initialized,
+                session.workspace.accounts.first(where: { $0.id == account.id }) == original
+              else {
+                throw DeckError(
+                  "账户设置已更改，请关闭并重新打开", "Account settings have changed. Close and reopen this editor."
+                )
+              }
               account.accountID = account.accountID.trimmed.lowercased()
               account.label = account.label.trimmed
               try session.save(account)

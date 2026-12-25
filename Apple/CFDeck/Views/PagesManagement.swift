@@ -48,6 +48,7 @@ private struct PagesVariables: View {
   }
   var body: some View {
     List {
+      ReadOnlyNotice(api: controls.api)
       Section {
         Picker(l.t("部署环境", "Deployment environment"), selection: $environment) {
           Text(l.t("生产", "Production")).tag(PagesEnvironment.production)
@@ -83,7 +84,13 @@ private struct PagesVariables: View {
             }
           }
           if variables.isEmpty {
-            Text(l.t("未配置变量", "No variables configured")).foregroundStyle(.secondary)
+            EmptyResource(
+              title: l.t("未配置变量", "No variables configured"), systemImage: "curlybraces"
+            ) {
+              WriteButton(api: controls.api, title: l.t("添加变量…", "Add variable…"), resume: true) {
+                editor = PagesVariableItem(name: "", value: .null, creating: true)
+              }.disabled(busy)
+            }
           }
         }
       }
@@ -91,11 +98,9 @@ private struct PagesVariables: View {
     .navigationTitle(l.t("环境变量与密钥", "Environment variables & secrets"))
     .task { await load() }.refreshable { await load() }
     .toolbar {
-      if controls.api.allowWrites {
-        Button(l.t("添加变量…", "Add variable…"), systemImage: "plus") {
-          editor = PagesVariableItem(name: "", value: .null, creating: true)
-        }.disabled(project == nil || busy || error != nil)
-      }
+      WriteButton(api: controls.api, title: l.t("添加变量…", "Add variable…"), resume: true) {
+        editor = PagesVariableItem(name: "", value: .null, creating: true)
+      }.disabled(project == nil || busy || error != nil)
     }
     .sheet(item: $editor) { item in
       if let project {
@@ -156,6 +161,7 @@ private struct PagesVariableEditor: View {
   var body: some View {
     NavigationStack {
       Form {
+        ReadOnlyNotice(api: controls.api)
         Section(l.t("变量", "Variable")) {
           TextField(l.t("名称", "Name"), text: $name).textInputAutocapitalization(.never)
             .autocorrectionDisabled()
@@ -174,17 +180,20 @@ private struct PagesVariableEditor: View {
             value: environment == .production ? l.t("生产", "Production") : l.t("预览", "Preview"))
         }
         if let error { Section { Text(error).foregroundStyle(.red) } }
-        if controls.api.allowWrites {
-          Section {
-            Button(l.t("保存…", "Save…")) { confirmSave = true }.disabled(
+        Section {
+          WriteButton(api: controls.api, title: l.t("保存…", "Save…"), icon: "checkmark") {
+            confirmSave = true
+          }.disabled(
               name.trimmed.isEmpty || (secret && value.isEmpty))
             if !item.creating {
-              Button(l.t("删除变量…", "Delete variable…"), role: .destructive) { confirmDelete = true }
+            WriteButton(api: controls.api, title: l.t("删除变量…", "Delete variable…"), icon: "trash") {
+              confirmDelete = true
+            }
+            .foregroundStyle(.red)
             }
           }
-        }
       }
-      .disabled(busy || !controls.api.allowWrites)
+      .disabled(busy)
       .navigationTitle(item.creating ? l.t("添加变量", "Add variable") : item.name)
       .toolbar { Button(l.t("关闭", "Close")) { dismiss() }.disabled(busy) }
       .confirmationDialog(
@@ -218,7 +227,7 @@ private struct PagesVariableEditor: View {
   }
 }
 
-private struct PagesBuildSettings: View {
+struct PagesBuildSettings: View {
   let controls: PagesControls
   @Environment(\.locale) private var l
   @State private var snapshot: JSON?
@@ -234,6 +243,7 @@ private struct PagesBuildSettings: View {
   @State private var pending: String?
   var body: some View {
     Form {
+      ReadOnlyNotice(api: controls.api)
       if busy { ProgressView() }
       if let error {
         Section {
@@ -248,22 +258,24 @@ private struct PagesBuildSettings: View {
           TextField(l.t("输出目录", "Output directory"), text: $output)
           TextField(l.t("根目录", "Root directory"), text: $root)
           Toggle(l.t("构建缓存", "Build caching"), isOn: $caching)
-          if controls.api.allowWrites {
-            Button(l.t("保存设置…", "Save settings…")) { pending = "save" }
+          WriteButton(api: controls.api, title: l.t("保存设置…", "Save settings…"), icon: "checkmark") {
+            pending = "save"
           }
-        }.disabled(!controls.api.allowWrites)
-        if controls.api.allowWrites {
+        }
           if ["github", "gitlab"].contains(snapshot?["source"]["type"].string ?? "") {
             Section(l.t("从 Git 部署", "Deploy from Git")) {
               TextField(l.t("Git 分支", "Git branch"), text: $deployBranch)
-              Button(l.t("部署分支…", "Deploy branch…")) { pending = "deploy" }.disabled(
+            WriteButton(
+              api: controls.api, title: l.t("部署分支…", "Deploy branch…"), icon: "arrow.up.doc"
+            ) { pending = "deploy" }.disabled(
                 deployBranch.trimmed.isEmpty)
             }
           }
           Section {
-            Button(l.t("清除构建缓存…", "Purge build cache…"), role: .destructive) { pending = "purge" }
+          WriteButton(api: controls.api, title: l.t("清除构建缓存…", "Purge build cache…"), icon: "trash")
+          { pending = "purge" }
+          .foregroundStyle(.red)
           }
-        }
       }
       if !status.isEmpty { Section { Text(status).foregroundStyle(.secondary) } }
     }
@@ -413,6 +425,7 @@ private struct PagesFunctionsSettings: View {
   ]
   var body: some View {
     Form {
+      ReadOnlyNotice(api: controls.api)
       Section {
         Picker(l.t("部署环境", "Deployment environment"), selection: $environment) {
           Text(l.t("生产", "Production")).tag(PagesEnvironment.production)
@@ -431,8 +444,10 @@ private struct PagesFunctionsSettings: View {
           TextField("YYYY-MM-DD", text: $date)
           TextField(
             l.t("兼容性标记，每行一个", "Compatibility flags, one per line"), text: $flags, axis: .vertical)
-          if controls.api.allowWrites { Button(l.t("保存…", "Save…")) { confirm = true } }
-        }.disabled(!controls.api.allowWrites)
+          WriteButton(api: controls.api, title: l.t("保存…", "Save…"), icon: "checkmark") {
+            confirm = true
+          }
+        }
         ForEach(bindingTypes, id: \.self) { kind in
           let bindings = snapshot?["deployment_configs"][environment.rawValue][kind].fields ?? [:]
           if !bindings.isEmpty {
