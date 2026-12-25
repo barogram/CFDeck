@@ -2,6 +2,9 @@
 <html lang="zh-CN">
   <head>
     <meta charset="utf-8" />
+    <meta http-equiv="Content-Security-Policy"
+      content="default-src 'self'; connect-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'" />
+    <meta name="referrer" content="no-referrer" />
     <meta name="viewport" content="width=device-width,initial-scale=1" />
     <meta name="color-scheme" content="light dark" />
     <meta
@@ -23,6 +26,7 @@
         >
         <div class="nav-links">
           <a href="#features" data-i18n="navFeatures">功能</a
+          ><a href="#privacy" data-i18n="navPrivacy">隐私</a
           ><a href="#download" data-i18n="navDownload">获取应用</a>
         </div>
         <div class="nav-actions">
@@ -44,24 +48,23 @@
             ><span class="gradient" data-i18n="headline2">在这里，顺手完成</span>
           </h1>
           <p class="lead" data-i18n="lead">
-            从 DNS 和 Tunnel，到 R2、Workers 与
-            AI。把常用服务收进一个原生应用，随时查看状态，处理手边的事。
+            打开概览，看流量变化、域名到期和部署异常。查 DNS、管理 Tunnel、上传 R2 文件，或回滚一次 Pages 部署。
           </p>
           <div class="hero-actions">
             <a
               class="button primary"
               data-link="download"
-              href="https://github.com/barogram/CFDeck/releases/download/v0.0.4/CFDeck-0.0.4-unsigned.ipa"
+              href="https://github.com/barogram/CFDeck/releases/download/v0.0.5/CFDeck-0.0.5-unsigned.ipa"
               ><span data-i18n="downloadIPA">下载 IPA</span><span aria-hidden="true">↓</span></a
             ><a
               class="button secondary"
               data-link="mac"
-              href="https://github.com/barogram/CFDeck/releases/download/v0.0.4/CFDeck-0.0.4-macOS-arm64.dmg"
+              href="https://github.com/barogram/CFDeck/releases/download/v0.0.5/CFDeck-0.0.5-macOS-arm64.dmg"
               ><span data-i18n="downloadMac">Mac 版 DMG</span><span aria-hidden="true">↓</span></a
             >
           </div>
           <p class="release-line">
-            <span data-version>v0.0.4</span><span aria-hidden="true">·</span
+            <span data-version>v0.0.5</span><span aria-hidden="true">·</span
             ><span data-i18n="requirement">iOS / iPadOS 26+ · macOS 26+ (Apple Silicon)</span>
           </p>
           <p class="signing-note" data-i18n="signingShort">IPA 需自行签名，Mac 版未公证</p>
@@ -119,10 +122,10 @@
       </section>
       <section id="features" class="section wrap" aria-labelledby="features-title">
         <div class="section-heading">
-          <p class="eyebrow" data-i18n="featuresEyebrow">日常操作，少一点来回</p>
-          <h2 id="features-title" data-i18n="featuresTitle">按你要做的事组织</h2>
+          <p class="eyebrow" data-i18n="featuresEyebrow">概览 · 过去 24 个完整小时</p>
+          <h2 id="features-title" data-i18n="featuresTitle">哪些服务需要关注</h2>
           <p data-i18n="featuresIntro">
-            为常用服务分配凭证。需要管理云端令牌时，在设置中开启入口，按站点、账户或用户核对授权范围。
+            按域名查看请求量、传输量和访问次数。临近到期的域名、离线隧道、Workers 错误和 Pages 部署失败会集中显示。
           </p>
         </div>
         <div class="feature-grid">
@@ -130,7 +133,7 @@
             <span class="feature-icon orange" aria-hidden="true">◎</span>
             <h3 data-i18n="networkTitle">域名与网络</h3>
             <p data-i18n="networkCopy">
-              查找和修改 DNS 记录，管理 Tunnel、主机名映射与 Access。把公网入口和访问配置放在一起处理。
+              跨域名搜索记录，按类型或代理状态筛选，检查公共 DNS 返回的结果。管理 Tunnel、主机名映射和 Access。
             </p>
             <span class="feature-meta">DNS · Tunnel · Access</span>
           </article>
@@ -152,22 +155,27 @@
           </article>
         </div>
       </section>
-      <section class="native-section wrap" aria-labelledby="native-title">
+      <section id="privacy" class="native-section wrap" aria-labelledby="native-title">
         <div class="native-visual" aria-hidden="true">
-          <div class="native-tile"><img src="icon.png" width="86" height="86" alt="" /></div>
-          <div class="native-label">SwiftUI</div>
+          <picture class="native-tile">
+            <source media="(prefers-color-scheme: dark)" srcset="icon-dark.png" />
+            <img src="icon-light.png" width="150" height="150" alt="" />
+          </picture>
+          <div class="native-label">SwiftUI · Liquid Glass</div>
         </div>
         <div class="native-copy">
-          <p class="eyebrow" data-i18n="nativeEyebrow">熟悉的 Apple 体验</p>
-          <h2 id="native-title" data-i18n="nativeTitle">轻巧，通透，贴合设备</h2>
+          <p class="eyebrow" data-i18n="nativeEyebrow">隐私与安全</p>
+          <h2 id="native-title" data-i18n="nativeTitle">本地优先，无遥测</h2>
           <p data-i18n="nativeCopy">
-            使用 Swift 和 SwiftUI 构建。原生导航、表单和系统分享，让 iPhone、iPad 和 Mac 上的操作自然衔接。
+            CFDeck 在本机加密保存账户，直接请求你配置的服务。应用和本站均无广告或行为追踪。应用不上传崩溃报告，也不在后台轮询。
           </p>
           <ul>
-            <li data-i18n="nativeItem1">中文默认，支持切换英文</li>
-            <li data-i18n="nativeItem2">凭证保存在设备上，启动后延续账户状态</li>
-            <li data-i18n="nativeItem3">Mac 版支持 Apple 芯片，下载后拖入「应用程序」</li>
+            <li data-i18n="nativeItem1">同步默认关闭。可手动比对并合并 iCloud Drive 或 WebDAV 中的加密配置，密钥由你保管。</li>
+            <li data-i18n="nativeItem2">新导入的同步账户默认只读。按需开启 API 令牌管理，按账户、域名或用户核对授权。</li>
+            <li data-i18n="nativeItem3">可为整个应用设置 HTTP 或 SOCKS5 代理。连接局域网服务时，系统可能提示授权。</li>
           </ul>
+          <a class="privacy-link" data-link="security" href="https://github.com/barogram/CFDeck/blob/main/SECURITY.md"
+            data-i18n="securityLink">数据流向与安全边界 ↗</a>
         </div>
       </section>
       <section id="download" class="download-section wrap" aria-labelledby="download-title">
@@ -180,26 +188,26 @@
           </p>
           <div class="hero-actions">
             <a class="button primary" data-link="download"
-              href="https://github.com/barogram/CFDeck/releases/download/v0.0.4/CFDeck-0.0.4-unsigned.ipa"
+              href="https://github.com/barogram/CFDeck/releases/download/v0.0.5/CFDeck-0.0.5-unsigned.ipa"
               ><span data-i18n="downloadIPA">下载 IPA</span><span aria-hidden="true">↓</span></a>
             <a class="button secondary" data-link="mac"
-              href="https://github.com/barogram/CFDeck/releases/download/v0.0.4/CFDeck-0.0.4-macOS-arm64.dmg"
+              href="https://github.com/barogram/CFDeck/releases/download/v0.0.5/CFDeck-0.0.5-macOS-arm64.dmg"
               ><span data-i18n="downloadMac">Mac 版 DMG</span><span aria-hidden="true">↓</span></a>
           </div>
           <div class="download-links">
             <a
               data-link="release"
-              href="https://github.com/barogram/CFDeck/releases/tag/v0.0.4"
+              href="https://github.com/barogram/CFDeck/releases/tag/v0.0.5"
               data-i18n="releaseNotes"
               >版本说明</a
             ><a
               data-link="checksums"
-              href="https://github.com/barogram/CFDeck/releases/download/v0.0.4/SHA256SUMS"
+              href="https://github.com/barogram/CFDeck/releases/download/v0.0.5/SHA256SUMS"
               data-i18n="checksums"
               >IPA 校验文件</a
             ><a
               data-link="macChecksum"
-              href="https://github.com/barogram/CFDeck/releases/download/v0.0.4/CFDeck-0.0.4-macOS-arm64.dmg.sha256"
+              href="https://github.com/barogram/CFDeck/releases/download/v0.0.5/CFDeck-0.0.5-macOS-arm64.dmg.sha256"
               data-i18n="macChecksum"
               >DMG 校验文件</a
             >
@@ -214,7 +222,7 @@
       </section>
     </main>
     <footer class="footer wrap">
-      <p>CFDeck <span data-version>v0.0.4</span></p>
+      <p>CFDeck <span data-version>v0.0.5</span></p>
       <p data-i18n="starCopy">用着顺手，欢迎在 GitHub 点个 Star。遇到问题可提交 Issue。</p>
       <div>
         <a data-link="issues" href="https://github.com/barogram/CFDeck/issues">Issues</a

@@ -4,7 +4,7 @@
 
 [简体中文](README.zh-CN.md) · [Website](https://cfdeck.bevelic.dev/) · [Download](https://github.com/barogram/CFDeck/releases/latest) · [Permissions](docs/token-permissions.md)
 
-![SwiftUI](https://img.shields.io/badge/SwiftUI-iOS%20%26%20iPadOS%2026%2B-F05138) [![Release](https://img.shields.io/github/v/release/barogram/CFDeck?sort=date)](https://github.com/barogram/CFDeck/releases/latest) [![MIT](https://img.shields.io/badge/license-MIT-167852)](LICENSE)
+**SwiftUI** · iOS 26+ · iPadOS 26+ · macOS 26+ (Apple silicon) · [MIT](LICENSE)
 
 CFDeck brings everyday Cloudflare operations to iPhone, iPad and Mac Catalyst. Find a DNS record across sites, check why a tunnel is offline, share a file from R2 or roll back a deployment from the same account.
 
@@ -16,7 +16,8 @@ CFDeck brings everyday Cloudflare operations to iPhone, iPad and Mac Catalyst. F
 
 | Area | Actions |
 | --- | --- |
-| Sites | Manage zones, search all zones for DNS records, edit records, import/export BIND files, review TLS, Registrar and redirect rules |
+| Overview | Chart traffic by domain, check renewals, tunnel health, Worker errors and failing Pages deployments |
+| Sites | Manage zones, filter DNS records across domains by proxy status, check public DNS answers, edit records, import/export BIND files, review TLS, Registrar and redirect rules |
 | Network | Manage tunnels, hostnames, private routes, virtual networks, self-hosted Access applications and policies |
 | Storage | Manage R2 buckets, custom domains, lifecycle and CORS rules. Transfer files with separate S3 credentials |
 | Mail | Manage forwarding rules, catch-all, destinations and mail DNS. Connect Resend separately |
@@ -28,7 +29,9 @@ CFDeck brings everyday Cloudflare operations to iPhone, iPad and Mac Catalyst. F
 
 ## Local data
 
-CFDeck talks to the configured APIs directly. It reads process environment variables and local JSON, then keeps an encrypted workspace on the device. Startup needs no app password or Keychain prompt. The local encryption key and ciphertext share a private directory. Anyone who can read both can recover its contents. See [Security](SECURITY.md).
+**No app telemetry, ads, crash uploads or background polling.** CFDeck talks to the configured APIs directly. It reads process environment variables and local JSON, then keeps an encrypted workspace on the device. Startup needs no app password or Keychain prompt. The local encryption key and ciphertext share a private directory. Anyone who can read both can recover its contents. See [Security](SECURITY.md).
+
+[Manual sync](docs/getting-started.md#配置同步) is off by default. Use an iCloud Drive folder or HTTPS WebDAV to compare and merge encrypted accounts. Keep the sync key separate. Imported credentials start read-only. HTTP and SOCKS5 proxies can be set for the app or per account.
 
 The Apple edition starts at **v0.0.1**. Previous cross-platform releases remain available under their original tags. Credentials from earlier editions are not migrated automatically.
 

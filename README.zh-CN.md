@@ -4,7 +4,7 @@
 
 [English](README.md) · [官网](https://cfdeck.bevelic.dev/) · [下载](https://github.com/barogram/CFDeck/releases/latest) · [权限指南](docs/token-permissions.md)
 
-![SwiftUI](https://img.shields.io/badge/SwiftUI-iOS%20%26%20iPadOS%2026%2B-F05138) [![Release](https://img.shields.io/github/v/release/barogram/CFDeck?sort=date)](https://github.com/barogram/CFDeck/releases/latest) [![MIT](https://img.shields.io/badge/license-MIT-167852)](LICENSE)
+**SwiftUI** · iOS 26+ · iPadOS 26+ · macOS 26+ (Apple silicon) · [MIT](LICENSE)
 
 CFDeck 把常用的 Cloudflare 服务放进一款 Apple 原生应用。可以跨站点查找解析记录，排查隧道连接，上传文件到 R2，或者把生产流量切回上一个 Worker 版本。
 
@@ -16,7 +16,8 @@ CFDeck 把常用的 Cloudflare 服务放进一款 Apple 原生应用。可以跨
 
 | 功能 | 常用操作 |
 | --- | --- |
-| 站点 | 管理站点，跨域名搜索和编辑 DNS，导入导出 BIND，查看证书、域名续费和重定向 |
+| 概览 | 查看域名流量趋势、到期提醒、隧道状态、Workers 错误和 Pages 部署失败 |
+| 站点 | 跨域名搜索 DNS，按代理状态筛选、检查公共解析、编辑记录，导入导出 BIND，查看证书、域名续费和重定向 |
 | 网络 | 管理 Tunnel、主机名、私网路由、虚拟网络、自托管 Access 应用和策略 |
 | 存储 | 管理 R2 桶、自定义域名、生命周期与 CORS。通过单独的 S3 凭证上传、下载、复制和删除对象 |
 | 邮件 | 管理转发规则、Catch-all、目的地址与收信 DNS。可单独接入 Resend |
@@ -28,7 +29,9 @@ CFDeck 把常用的 Cloudflare 服务放进一款 Apple 原生应用。可以跨
 
 ## 配置与安全
 
-CFDeck 直接访问已配置服务的 API。启动时优先读取环境变量和本地 JSON，账户信息加密保存在设备上，日常启动无需输入口令，也不调用钥匙串。解密密钥和密文位于同一私有目录，能读取两份文件的人可以还原配置。详见[安全说明](SECURITY.md)。
+**应用无遥测、广告、崩溃上报或后台轮询。** CFDeck 直接访问已配置服务的 API。启动时优先读取环境变量和本地 JSON，账户信息加密保存在设备上，日常启动无需输入口令，也不调用钥匙串。解密密钥和密文位于同一私有目录，能读取两份文件的人可以还原配置。详见[安全说明](SECURITY.md)。
+
+[配置同步](docs/getting-started.md#配置同步)默认关闭。选择 iCloud Drive 文件夹或 HTTPS WebDAV，可手动比对并合并加密账户。同步密钥单独保管，导入的账户默认只读。HTTP 或 SOCKS5 代理可以按应用或账户设置。
 
 Apple 原生版从 **v0.0.1** 开始。旧版仍可通过原发布标签下载。新版不会自动读取旧版凭证，首次使用请重新配置。
 

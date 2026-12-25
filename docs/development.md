@@ -15,3 +15,7 @@ scripts/package-mac.sh
 ```
 
 Adjust the simulator name to one installed locally. For a scoped edit use the matching test filter. Never commit account settings, exported zone files, simulator data or diagnostic archives. See [release steps](releasing.md) and [security](../SECURITY.md).
+
+The app icon is an Icon Composer document at `Apple/CFDeck/AppIcon.icon`. Use its Default and Dark renditions for the website and the transparent foreground for the in-app mark. Keep the privacy manifest in sync with API use.
+
+For a local Mac installation, run `scripts/install-mac.sh /path/to/CFDeck.app`. The script verifies the bundle ID, version and signature, closes the installed CFDeck, backs up its bundle under `~/Library/Application Support/CFDeck Backups` and replaces it in Applications. User data is stored separately.

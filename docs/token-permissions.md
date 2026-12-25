@@ -4,6 +4,7 @@ Use [Cloudflare API tokens](https://developers.cloudflare.com/fundamentals/api/g
 
 | Workflow | Access to grant |
 | --- | --- |
+| Overview | Zone Analytics Read for HTTP traffic on each selected domain. Account Analytics Read for Workers metrics. Resource summaries use the corresponding product's read permission |
 | Site discovery and DNS | Zone Read, DNS Read. Add DNS Edit to change records. Site creation, pause and removal need Zone Edit |
 | Certificates and SSL | Zone Settings and SSL and Certificates access. Origin CA endpoints may have separate restrictions |
 | Registrar and redirects | Registrar access for registrations. List and Redirect Rules access for account lists and the redirect ruleset |

@@ -2,7 +2,7 @@
 
 // Release metadata and destinations are maintained here.
 const CFDECK_SITE = Object.freeze({
-  version: '0.0.4',
+  version: '0.0.5',
   repository: 'https://github.com/barogram/CFDeck',
   get assetName() { return 'CFDeck-' + this.version + '-unsigned.ipa'; },
   get macName() { return 'CFDeck-' + this.version + '-macOS-arm64.dmg'; },
@@ -12,12 +12,13 @@ const CFDECK_SITE = Object.freeze({
 
 const english = {
   skip: 'Skip to content',
+  navPrivacy: 'Privacy',
   navFeatures: 'Features',
   navDownload: 'Get CFDeck',
   eyebrow: 'Built natively for iPhone, iPad and Mac',
   headline1: 'Everyday Cloudflare',
   headline2: 'Handled, right here',
-  lead: 'From DNS and Tunnel to R2, Workers and AI. Keep your everyday services in one native app. Check what is running and take care of the next task.',
+  lead: 'Check traffic, renewals and failed deployments at a glance. Search DNS, manage Tunnels, upload to R2 or roll back a Pages deployment.',
   downloadIPA: 'Download IPA',
   downloadMac: 'Mac DMG',
   requirement: 'iOS / iPadOS 26+ · macOS 26+ (Apple Silicon)',
@@ -27,26 +28,27 @@ const english = {
   yourCloud: 'Your Cloudflare',
   connectedTogether: 'Everyday services, together',
   nativeChip: 'SwiftUI · Native interaction',
-  featuresEyebrow: 'Less switching for the everyday tasks',
-  featuresTitle: 'Organized around what you do',
+  featuresEyebrow: 'Overview · Last 24 complete hours',
+  featuresTitle: 'See what needs attention',
   featuresIntro:
-    'Assign credentials to services. Enable API token management in Settings to review permissions by zone, account or user.',
+    'Chart requests, data transfer and visits by domain. See upcoming renewals, offline tunnels, Worker errors and failed Pages deployments together.',
   networkTitle: 'Domains & networking',
   networkCopy:
-    'Find and change DNS records. Manage Tunnels, hostname mappings and Access. Work on public entry points and access settings together.',
+    'Search records across domains, filter by type or proxy status and check public DNS answers. Manage Tunnels, hostnames and Access.',
   storageTitle: 'Files & email',
   storageCopy:
     'Browse R2 objects, upload files, copy links and review bucket policies. Manage Email Routing rules and forwarding destinations.',
   computeTitle: 'Compute & AI',
   computeCopy:
     'Schedule Workers, split traffic and manage Pages variables, builds and logs. Review AI Gateway and Workers AI usage.',
-  nativeEyebrow: 'At home on your Apple devices',
-  nativeTitle: 'Light, clear, made for the device',
+  nativeEyebrow: 'Privacy & security',
+  nativeTitle: 'Local by default. No telemetry.',
   nativeCopy:
-    'Built with Swift and SwiftUI. Native navigation, forms and system sharing bring familiar interactions to iPhone, iPad and Mac.',
-  nativeItem1: 'Simplified Chinese by default, with an English option',
-  nativeItem2: 'Credentials stay on the device, with account state preserved',
-  nativeItem3: 'Drag the Apple silicon app into Applications',
+    'CFDeck encrypts accounts locally and calls your configured services directly. Neither the app nor this site includes ads or behavioral tracking. The app sends no crash reports and runs no background polling.',
+  nativeItem1: 'Sync is off by default. Compare and merge encrypted accounts manually via iCloud Drive or WebDAV. You keep the sync key.',
+  nativeItem2: 'Accounts imported by sync start read-only. Enable token management to review account, domain and user permissions.',
+  nativeItem3: 'Set an optional HTTP or SOCKS5 proxy for the app. Connecting to a local service may prompt for local network access.',
+  securityLink: 'Data flows and security limits ↗',
   downloadEyebrow: 'Open source · In your hands',
   downloadTitle: 'Keep your services close',
   downloadCopy:
@@ -111,6 +113,7 @@ const destinations = {
   macChecksum: assetBase + CFDECK_SITE.macName + '.sha256',
   checksums: assetBase + CFDECK_SITE.checksumName,
   issues: CFDECK_SITE.repository + '/issues',
+  security: CFDECK_SITE.repository + '/blob/main/SECURITY.md',
   license: CFDECK_SITE.repository + '/blob/main/LICENSE',
 };
 for (const element of document.querySelectorAll('[data-link]'))

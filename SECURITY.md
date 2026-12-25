@@ -9,3 +9,19 @@ Anyone who can read both files can decrypt them. Protect your login session and 
 Cloudflare and integration credentials are selected separately. API clients reject redirects. Use only trusted HTTPS origins and proxies. If you suspect disclosure, revoke keys at each provider before removing the local credentials.
 
 Updates use preflight reads where possible. A concurrent change between verification and server acceptance can still race. Refresh after a timeout before retrying a mutation.
+
+## Network and privacy
+
+CFDeck includes no telemetry, advertising SDK, device fingerprinting or crash reporter. There is no CFDeck relay, scheduled background refresh, menu bar helper or launch service. The app calls Cloudflare and the integrations you configure. Overview charts request your service metrics from Cloudflare. Public DNS checks send the selected name and type to cloudflare-dns.com. A proxy check requests Cloudflare's public IP list without account credentials.
+
+App-level HTTP CONNECT or SOCKS5 settings override per-account routes. A failed explicit proxy does not fall back to a direct request. Local network access may be requested for a proxy or private endpoint. File access uses system pickers and user-directed drops. Image paste requires an explicit action. Transcription uses a chosen WAV file and does not use the microphone.
+
+This website uses local assets, stores a language preference in the browser and includes no analytics scripts. Hosting providers, the operating system and third-party services may have their own logging or diagnostics policies.
+
+## Optional account sync
+
+Sync is off by default. Comparing reads a file from a folder you select (including iCloud Drive) or an HTTPS WebDAV directory. The system manages iCloud Drive transfers. WebDAV uses a username and password over TLS. Use an app password and a dedicated directory. The service can see file metadata, access times and connection details.
+
+After confirmation CFDeck merges complete accounts, including integration secrets, in an AES-GCM encrypted file called `CFDeck-v1.enc`. A separately generated 256-bit sync key stays in the local workspace. Keep a secure copy away from the encrypted file. Clipboard copies of this key are local and expire after 60 seconds. Proxy settings, write permissions, device keys and WebDAV credentials are excluded. Imported accounts start read-only, including conflicts resolved in favor of the remote copy.
+
+An existing WebDAV file requires a strong ETag for conditional updates. Folder writes compare the previous bytes under file coordination. These checks cannot prevent a cloud provider from delivering an older snapshot or two devices from editing offline. Let the folder finish syncing before merging elsewhere. Removing an account or disabling sync retains existing remote copies. Revoke compromised tokens with their issuers and remove obsolete copies from cloud storage and its version history.

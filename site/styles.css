@@ -554,18 +554,21 @@ h2 {
 .native-tile {
   width: 150px;
   height: 150px;
-  border-radius: 36px;
-  display: grid;
-  place-items: center;
-  background: linear-gradient(140deg, #fff8, #fff4);
-  border: 1px solid #fff;
-  box-shadow: 0 15px 40px #314d8010;
-  transform: rotate(-7deg);
+  filter: drop-shadow(0 14px 22px #24447420);
 }
 .native-tile img {
-  border-radius: 23px;
-  box-shadow: 0 6px 20px #0001;
-  transform: rotate(7deg);
+  width: 100%;
+  height: 100%;
+}
+.privacy-link {
+  display: inline-block;
+  margin-top: 8px;
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--accent);
+}
+.privacy-link:hover {
+  text-decoration: underline;
 }
 .native-label {
   position: absolute;
@@ -955,10 +958,7 @@ html[lang='en'] .hero {
   .window-tag {
     color: #b7c1d3;
   }
-  .native-tile {
-    background: linear-gradient(140deg, #ffffff10, #ffffff05);
-    border-color: #ffffff16;
-  }
+  .privacy-link { color: #91beff; }
   .native-label,
   .floating-chip {
     border-color: #ffffff15;
