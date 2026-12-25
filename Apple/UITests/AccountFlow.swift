@@ -1,6 +1,54 @@
 import XCTest
 
 final class AccountFlow: XCTestCase {
+  @MainActor func testEditForwardingRule() throws {
+    continueAfterFailure = false
+    let app = XCUIApplication()
+    app.launchArguments = [
+      "-UITesting", "-EmptyWorkspace", "-SeedTestConnection", "-language", "zh-Hans",
+    ]
+    app.launch()
+    let services = app.buttons["服务"]
+    XCTAssertTrue(services.waitForExistence(timeout: 12))
+    services.tap()
+    let mail = app.buttons["邮件路由"]
+    XCTAssertTrue(mail.waitForExistence(timeout: 5))
+    mail.tap()
+    let domain = app.buttons.matching(NSPredicate(format: "label CONTAINS 'example.org'")).firstMatch
+    XCTAssertTrue(domain.waitForExistence(timeout: 5))
+    domain.tap()
+    let edit = app.buttons["editMailRule"].firstMatch
+    XCTAssertTrue(edit.waitForExistence(timeout: 5))
+    edit.tap()
+    let alias = app.textFields["mailAlias"]
+    XCTAssertTrue(alias.waitForExistence(timeout: 5))
+    XCTAssertTrue(alias.isEnabled)
+    XCTAssertEqual(alias.value as? String, "shop@example.org")
+    alias.tap()
+    alias.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: "shop@example.org".count) + "support@example.org")
+    let enabled = app.switches["mailEnabled"]
+    XCTAssertEqual(enabled.value as? String, "1")
+    enabled.coordinate(withNormalizedOffset: CGVector(dx: 0.92, dy: 0.5)).tap()
+    XCTAssertEqual(enabled.value as? String, "0")
+    let save = app.buttons["saveMailRule"]
+    XCTAssertTrue(save.isEnabled)
+    save.tap()
+    let confirm = app.alerts.buttons["确认保存"]
+    XCTAssertTrue(confirm.waitForExistence(timeout: 4))
+    confirm.tap()
+    XCTAssertTrue(app.staticTexts["support@example.org"].waitForExistence(timeout: 6))
+    edit.tap()
+    XCTAssertTrue(alias.waitForExistence(timeout: 5))
+    XCTAssertEqual(alias.value as? String, "support@example.org")
+    XCTAssertEqual(enabled.value as? String, "0")
+    XCTAssertTrue(app.staticTexts["owner@example.net"].exists || app.buttons.matching(
+      NSPredicate(format: "label CONTAINS 'owner@example.net'")).firstMatch.exists)
+    let screen = XCTAttachment(screenshot: app.screenshot())
+    screen.name = "Saved forwarding rule with unchanged destination"
+    screen.lifetime = .keepAlways
+    self.add(screen)
+  }
+
   @MainActor func testReadOnlyBucketRule() throws {
     continueAfterFailure = false
     let app = XCUIApplication()

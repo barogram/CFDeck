@@ -8,6 +8,13 @@
       "id": "entry", "type": "A", "name": "blog.example.org", "content": "192.0.2.16",
       "ttl": .number(1), "proxied": .bool(false), "proxiable": .bool(true),
     ]
+    private var mailRule: JSON = [
+      "id": "test-refactor-mail", "tag": "test-refactor-mail", "name": "",
+      "enabled": .bool(true), "priority": .number(47),
+      "source": "api",
+      "matchers": [["type": "literal", "field": "to", "value": "shop@example.org"]],
+      "actions": [["type": "forward", "value": ["owner@example.net"]]],
+    ]
     private var bucketPolicies: [String: JSON] = [
       "cors": [], "lifecycle": [],
     ]
@@ -41,6 +48,34 @@
           response = [zone]
         }
       case ("GET", "/client/v4/zones/site"): response = zone
+      case ("GET", "/client/v4/zones/site/email/routing"):
+        response = ["enabled": .bool(true), "name": "example.org"]
+      case ("GET", "/client/v4/zones/site/email/routing/rules"):
+        response = .array([mailRule])
+      case ("GET", "/client/v4/zones/site/email/routing/rules/test-refactor-mail"):
+        response = mailRule
+      case ("GET", "/client/v4/zones/site/email/routing/rules/catch_all"):
+        response = [
+          "id": "catch-all", "name": "", "source": "api", "enabled": .bool(false),
+          "matchers": [["type": "all"]], "actions": [["type": "drop"]],
+        ]
+      case ("GET", _) where path == "/client/v4/accounts/" + accountID + "/email/routing/addresses":
+        response = [["id": "verified-address", "email": "owner@example.net",
+          "verified": "2026-12-20T10:00:00Z"]]
+      case ("PUT", "/client/v4/zones/site/email/routing/rules/test-refactor-mail"):
+        guard let data = request.httpBody else { throw DeckError.unexpected }
+        let body = try JSON(data: data)
+        guard Set(body.fields.keys).isSubset(of: ["name", "enabled", "priority", "matchers", "actions", "source"]),
+          body["source"] == "api", body["name"] == "",
+          body["priority"] == .number(47),
+          body["actions"] == mailRule["actions"],
+          body["matchers"].items.count == 1,
+          body["matchers"].items.first?["value"] == "support@example.org",
+          body["enabled"] == .bool(false)
+        else { throw DeckError.unexpected }
+        for (key, value) in body.fields { mailRule[key] = value }
+        mailRule["modified"] = "2026-12-25T10:00:00Z"
+        response = mailRule
       case ("GET", "/client/v4/zones/site/dns_records"):
         let search =
           URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems?.first(where: {
