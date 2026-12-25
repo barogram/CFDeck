@@ -20,7 +20,9 @@ CFDeck brings everyday Cloudflare operations to iPhone, iPad and Mac Catalyst. F
 | Network | Manage tunnels, hostnames, private routes, virtual networks, self-hosted Access applications and policies |
 | Storage | Manage R2 buckets, custom domains, lifecycle and CORS rules. Transfer files with separate S3 credentials |
 | Mail | Manage forwarding rules, catch-all, destinations and mail DNS. Connect Resend separately |
-| Compute | Manage Workers, routes, secrets, Pages projects and domains. Inspect builds, retry or roll back |
+| API tokens | Enable **Show API token management** in Settings. Scope policies by zone, account or user. Review validity and IP filters, disable, rotate or delete cloud tokens |
+| Workers | Manage routes, secrets, domains, Cron triggers, logging and tags. Inspect bindings and shift production traffic between versions |
+| Pages | Manage projects, domains, production and preview variables, secrets and build settings. Deploy a Git branch, read logs, retry or roll back |
 | AI | Review gateway logs and usage, edit routes and aliases, run embeddings and speech recognition |
 | Integrations | Connect Tailscale, Headscale and Pangolin with their own credentials |
 

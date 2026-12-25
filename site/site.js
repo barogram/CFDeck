@@ -2,9 +2,9 @@
 
 // Release metadata and destinations are maintained here.
 const CFDECK_SITE = Object.freeze({
-  version: '0.0.2',
+  version: '0.0.3',
   repository: 'https://github.com/barogram/CFDeck',
-  assetName: 'CFDeck-0.0.2-unsigned.ipa',
+  assetName: 'CFDeck-0.0.3-unsigned.ipa',
   checksumName: 'SHA256SUMS',
   defaultLanguage: 'zh-CN',
 });
@@ -29,7 +29,7 @@ const english = {
   featuresEyebrow: 'Less switching for the everyday tasks',
   featuresTitle: 'Organized around what you do',
   featuresIntro:
-    'Connect a Cloudflare account and choose the features you need. Share one token across products, or assign dedicated tokens to specific features.',
+    'Assign credentials to services. Enable API token management in Settings to review permissions by zone, account or user.',
   networkTitle: 'Domains & networking',
   networkCopy:
     'Find and change DNS records. Manage Tunnels, hostname mappings and Access. Work on public entry points and access settings together.',
@@ -38,7 +38,7 @@ const english = {
     'Browse R2 objects, upload files, copy links and review bucket policies. Manage Email Routing rules and forwarding destinations.',
   computeTitle: 'Compute & AI',
   computeCopy:
-    'Review Workers and Pages. Manage AI Gateway routes and model aliases. Check usage and try Workers AI inference.',
+    'Schedule Workers, split traffic and manage Pages variables, builds and logs. Review AI Gateway and Workers AI usage.',
   nativeEyebrow: 'At home on your Apple devices',
   nativeTitle: 'Light, clear, made for the device',
   nativeCopy:

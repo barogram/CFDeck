@@ -16,6 +16,22 @@ Use [Cloudflare API tokens](https://developers.cloudflare.com/fundamentals/api/g
 
 A default token can cover several services. Add a dedicated token to override the default for selected products. A permission error never retries a write with another token. The local write switch restricts the app and cannot give a token additional Cloudflare permissions. Verification checks token status, not every product permission.
 
+## Cloudflare token management
+
+Turn on **Settings → Show API token management**. Opening this section reads the token inventory from Cloudflare. Removing a credential in local account settings affects only this device. Deleting a cloud token revokes it for every client.
+
+| Owner | List and inspect | Create, edit, disable, roll or delete |
+| --- | --- | --- |
+| Account | Account API Tokens Read or Write | Account API Tokens Write, subject to [account membership](https://developers.cloudflare.com/fundamentals/api/get-started/account-owned-tokens/) |
+| User | API Tokens Read or Write | Use the [Create additional tokens template](https://developers.cloudflare.com/fundamentals/api/how-to/create-via-api/) in the Cloudflare dashboard for a dedicated management credential |
+
+To separate credentials, assign **Account API Tokens** or **User API Tokens** to a dedicated local token. Enable changes on that credential only when needed. The two inventories can have different permissions. A 403 on one does not block the other.
+
+1. Choose the owner. Account tokens apply to that account. A user token can span accounts and reference the signed-in user.
+2. Select permission groups and resources for each allow or deny rule. Cloudflare determines which groups you can grant. Use Zone Read to load site names or enter zone IDs. User Details Read is needed to fetch your own user ID. Only use the current user's ID for User rules.
+3. New tokens default to 30 days. Check activation, expiration, client IP ranges and the full policy preview before confirming. Specialized resources outside the three supported scopes must be edited in the dashboard.
+4. Save the new secret immediately. CFDeck does not store it automatically. Copy uses the local clipboard with a 60-second expiration. [Rolling the secret](https://developers.cloudflare.com/fundamentals/api/how-to/roll-token/) invalidates the old one immediately. Update all clients. Use a separate credential to change the token managing the current connection.
+
 ## Optional connections
 
 - [Tailscale](https://tailscale.com/kb/1101/api) uses its own API key and tailnet. Route approval changes the full approved set. Keep any routes you still need.
