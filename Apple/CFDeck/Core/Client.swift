@@ -209,7 +209,9 @@ struct API: Sendable {
   static func configuration(_ proxy: String) throws -> URLSessionConfiguration {
     let config = URLSessionConfiguration.ephemeral
     config.timeoutIntervalForRequest = 30
+    config.timeoutIntervalForResource = 90
     config.httpShouldSetCookies = false
+    config.httpCookieStorage = nil
     config.urlCredentialStorage = nil
     config.urlCache = nil
     if !proxy.isEmpty {
@@ -294,14 +296,22 @@ struct API: Sendable {
         return try await TestTransport.shared.reply(req, accountID: accountID)
       }
     #endif
-    let session = URLSession(configuration: try Self.configuration(proxy))
-    defer { session.finishTasksAndInvalidate() }
-    let (data, response) = try await session.data(for: req, delegate: NoRedirect.shared)
+    let (data, response) = try await RequestSessions.shared.data(req, proxy: proxy)
     guard let http = response as? HTTPURLResponse else { throw DeckError.unexpected }
     return try validate(data, status: http.statusCode, analytics: analytics)
   }
 
   func validate(_ data: Data, status: Int, analytics: Bool = false) throws -> Data {
+    // 只检查响应头字段，成功时不再额外构造整棵 Foundation 对象树。
+    struct Envelope: Decodable {
+      struct Failure: Decodable {}
+      let success: Bool?
+      let errors: [Failure]?
+    }
+    if (200...299).contains(status), let envelope = try? JSONDecoder().decode(Envelope.self, from: data),
+      envelope.success != false, connection != nil || envelope.errors?.isEmpty != false {
+      return data
+    }
     let object = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any]
     let errors = object?["errors"] as? [[String: Any]]
     if !(200...299).contains(status) || object?["success"] as? Bool == false

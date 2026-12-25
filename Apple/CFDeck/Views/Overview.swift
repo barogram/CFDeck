@@ -62,6 +62,7 @@ struct SummaryItem {
   var count: String?
   var reading: UsageReading?
   var activity: WorkerActivity?
+  var renewals = [DomainRenewal]()
   var issue: String?
   var analyticsIssue: String?
 
@@ -73,6 +74,10 @@ struct SummaryItem {
         if [.zones, .pages, .workers, .registrar].contains(kind) {
           item.rows = try await api.overviewRows(kind)
           item.count = item.rows.count.formatted()
+          if kind == .registrar {
+            item.renewals = item.rows.compactMap { DomainRenewal($0, now: date) }.sorted { $0.date < $1.date }
+            item.rows = []
+          }
         } else {
           let page = try await Endpoint(kind, api: api).page()
           item.count =
@@ -135,10 +140,7 @@ struct Overview: View {
 
   private var sites: [JSON] { items[.resource(.zones)]?.rows ?? [] }
   private var renewals: [DomainRenewal] {
-    (items[.resource(.registrar)]?.rows ?? []).compactMap {
-      DomainRenewal($0, now: refreshed ?? Date())
-    }
-    .sorted { $0.date < $1.date }
+    items[.resource(.registrar)]?.renewals ?? []
   }
   private var activity: WorkerActivity? { items[.resource(.workers)]?.activity }
   private var resources: [Tool] {

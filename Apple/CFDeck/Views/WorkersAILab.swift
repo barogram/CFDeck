@@ -60,21 +60,14 @@ struct WorkersAILab: View {
             "Sends text to Cloudflare and can consume quota or incur charges"))
       }
       .fileImporter(isPresented: $audioImport, allowedContentTypes: [.wav]) { response in
-        do {
-          let url = try response.get()
-          let access = url.startAccessingSecurityScopedResource()
-          defer { if access { url.stopAccessingSecurityScopedResource() } }
-          let size = try url.resourceValues(forKeys: [.fileSizeKey]).fileSize ?? 0
-          guard size <= 2 * 1024 * 1024 else {
-            throw aiError(text("文件超过 2 MiB", "File exceeds 2 MiB"))
-          }
-          let data = try Data(contentsOf: url)
-          guard data.count >= 44, data.prefix(4) == Data("RIFF".utf8),
-            data.subdata(in: 8..<12) == Data("WAVE".utf8)
-          else { throw aiError(text("请选择有效 WAV 文件", "Choose a valid WAV file")) }
-          audio = data
-          approveAudio = true
-        } catch { self.error = error.localizedDescription }
+        Task {
+          busy = true
+          defer { busy = false }
+          do {
+            audio = try await Self.readAudio(response.get())
+            approveAudio = true
+          } catch { self.error = error.localizedDescription }
+        }
       }
       .confirmationDialog(
         text("发送音频进行转写", "Transcribe audio"), isPresented: $approveAudio, titleVisibility: .visible
@@ -173,6 +166,24 @@ struct WorkersAILab: View {
       error = nil
     } catch { self.error = error.localizedDescription }
   }
+  nonisolated private static func readAudio(_ url: URL) async throws -> Data {
+    let access = url.startAccessingSecurityScopedResource()
+    defer { if access { url.stopAccessingSecurityScopedResource() } }
+    let handle = try FileHandle(forReadingFrom: url)
+    defer { try? handle.close() }
+    let limit = 2 * 1024 * 1024
+    let data = try handle.read(upToCount: limit + 1) ?? Data()
+    guard data.count <= limit else { throw DeckError("文件超过 2 MiB", "File exceeds 2 MiB") }
+    guard data.count >= 44, data.prefix(4) == Data("RIFF".utf8),
+      data.subdata(in: 8..<12) == Data("WAVE".utf8)
+    else { throw DeckError("请选择有效 WAV 文件", "Choose a valid WAV file") }
+    return data
+  }
+
+  nonisolated private static func audioBody(_ data: Data) async throws -> Data {
+    try JSONEncoder().encode(["audio": [UInt8](data)])
+  }
+
   @MainActor private func transcribe() async {
     guard api.allowWrites, !busy, let audio else { return }
     busy = true
@@ -181,7 +192,7 @@ struct WorkersAILab: View {
       self.audio = nil
     }
     do {
-      let body = try JSONSerialization.data(withJSONObject: ["audio": [UInt8](audio)])
+      let body = try await Self.audioBody(audio)
       let data = try await api.request("POST", root + "/run/@cf/openai/whisper", body: body)
       let json = try JSONSerialization.jsonObject(with: data) as? [String: Any]
       let value = json?["result"] as? [String: Any] ?? json ?? [:]

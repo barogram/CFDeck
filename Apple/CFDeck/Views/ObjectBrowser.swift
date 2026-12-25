@@ -12,6 +12,8 @@ struct ObjectBrowser: View {
   @State private var prefix = ""
   @State private var search = ""
   @State private var continuation: String?
+  @State private var listing: UUID?
+  @State private var preparation: Task<Void, Never>?
   @State private var busy = false
   @State private var error: String?
   @State private var importing = false
@@ -48,7 +50,6 @@ struct ObjectBrowser: View {
         Button {
           let parent = prefix.dropLast().split(separator: "/").dropLast().joined(separator: "/")
           prefix = parent.isEmpty ? "" : parent + "/"
-          Task { await load() }
         } label: {
           Label(text("上一级", "Parent folder"), systemImage: "arrow.turn.up.left")
         }
@@ -58,7 +59,6 @@ struct ObjectBrowser: View {
       ) { folder in
         Button {
           prefix = folder
-          Task { await load() }
         } label: {
           Label(String(folder.dropFirst(prefix.count)), systemImage: "folder")
         }
@@ -112,10 +112,10 @@ struct ObjectBrowser: View {
         }
       }
       if let continuation {
-        Button(text("加载更多", "Load more")) { Task { await load(after: continuation) } }.disabled(
-          busy)
+        Button(text("加载更多", "Load more")) { Task { await load(after: continuation) } }
+          .disabled(busy || listing != nil)
       }
-      if !busy && objects.isEmpty && folders.isEmpty {
+      if !busy && listing == nil && error == nil && objects.isEmpty && folders.isEmpty {
         ContentUnavailableView(text("此目录为空", "This folder is empty"), systemImage: "tray")
       }
     }
@@ -129,11 +129,19 @@ struct ObjectBrowser: View {
           false)
       }
     }
-    .onDisappear { if !busy { discardPending() } }
+    .onDisappear {
+      preparation?.cancel()
+      if !busy { discardPending() }
+    }
     .searchable(text: $search, prompt: text("筛选已加载对象", "Filter loaded objects"))
-    .overlay { if busy && progress == nil { ProgressView() } }
+    .overlay { if (busy || listing != nil) && progress == nil { ProgressView() } }
     .refreshable { await load() }
-    .task { await load() }
+    .task(id: prefix) {
+      folders = []
+      objects = []
+      continuation = nil
+      await load()
+    }
     .toolbar {
       if credentials.allowWrites {
         ToolbarItem(placement: .primaryAction) {
@@ -149,7 +157,7 @@ struct ObjectBrowser: View {
       }
     }
     .fileImporter(isPresented: $importing, allowedContentTypes: [.item]) { result in
-      do { try stage(result.get()) } catch { self.error = error.localizedDescription }
+      do { stage(try result.get()) } catch { self.error = error.localizedDescription }
     }
     .sheet(isPresented: $uploadSheet, onDismiss: { if !busy { discardPending() } }) {
       NavigationStack {
@@ -241,20 +249,30 @@ struct ObjectBrowser: View {
     do { try await operation() } catch { self.error = error.localizedDescription }
   }
   @MainActor private func load(after token: String? = nil) async {
+    if let token, listing != nil || continuation != token { return }
+    let requestID = UUID()
+    listing = requestID
+    defer { if listing == requestID { listing = nil } }
     let currentPrefix = prefix
     do {
       let page = try await client.list(prefix: currentPrefix, continuation: token)
-      guard prefix == currentPrefix else { return }
+      guard !Task.isCancelled, listing == requestID, prefix == currentPrefix else { return }
       if token == nil {
         objects = page.objects
         folders = page.folders
       } else {
-        objects += page.objects
-        folders += page.folders
+        var keys = Set(objects.map(\.key))
+        var paths = Set(folders)
+        objects += page.objects.filter { keys.insert($0.key).inserted }
+        folders += page.folders.filter { paths.insert($0).inserted }
       }
-      continuation = page.next
+      continuation = page.next == token ? nil : page.next
       error = nil
-    } catch { self.error = error.localizedDescription }
+    } catch {
+      if !Task.isCancelled && listing == requestID && prefix == currentPrefix {
+        self.error = error.localizedDescription
+      }
+    }
   }
   @MainActor private func discardPending() {
     if let pendingFile {
@@ -272,19 +290,40 @@ struct ObjectBrowser: View {
     }
     exportURL = nil
   }
-  @MainActor private func stage(_ source: URL) throws {
-    guard credentials.allowWrites, !busy, pendingFile == nil else { return }
+  @MainActor private func stage(_ source: URL) {
+    prepare(name: source.lastPathComponent) { try await Self.prepareFile(source) }
+  }
+  @MainActor private func prepare(name: String, operation: @escaping () async throws -> URL) {
+    guard credentials.allowWrites, !busy, pendingFile == nil, preparation == nil else { return }
+    let folder = prefix
+    preparation = Task {
+      defer { preparation = nil }
+      await run {
+        let local = try await operation()
+        guard !Task.isCancelled, folder == prefix else {
+          try FileManager.default.removeItem(at: local)
+          return
+        }
+        pendingFile = local
+        uploadName = folder + name
+        copyAfterUpload = "none"
+        uploadSheet = true
+      }
+    }
+  }
+  nonisolated private static func prepareFile(_ source: URL) async throws -> URL {
     let access = source.startAccessingSecurityScopedResource()
     defer { if access { source.stopAccessingSecurityScopedResource() } }
-    guard try source.resourceValues(forKeys: [.isRegularFileKey]).isRegularFile == true else {
+    let info = try source.resourceValues(forKeys: [.isRegularFileKey, .fileSizeKey])
+    guard let size = info.fileSize, size <= 10000 * 8 * 1024 * 1024 else {
+      throw DeckError("文件过大或无法读取大小", "File too large or size unavailable")
+    }
+    guard info.isRegularFile == true else {
       throw R2Failure(message: "请选择普通文件", english: "Choose a regular file")
     }
     let local = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
     try FileManager.default.copyItem(at: source, to: local)
-    pendingFile = local
-    uploadName = prefix + source.lastPathComponent
-    copyAfterUpload = "none"
-    uploadSheet = true
+    return local
   }
   @MainActor private func receiveDrop(_ providers: [NSItemProvider]) -> Bool {
     guard credentials.allowWrites, !busy, pendingFile == nil, providers.count == 1,
@@ -302,7 +341,7 @@ struct ObjectBrowser: View {
         Task { @MainActor in error = text("拖入一个本地文件", "Drop one local file") }
         return
       }
-      Task { @MainActor in do { try stage(url) } catch { self.error = error.localizedDescription } }
+      Task { @MainActor in stage(url) }
     }
     return true
   }
@@ -339,19 +378,19 @@ struct ObjectBrowser: View {
     }
   }
   @MainActor private func pasteImage() {
-    guard let data = UIPasteboard.general.image?.pngData() else {
+    guard let image = UIPasteboard.general.image else {
       error = text("剪贴板中没有图片", "No image on the clipboard")
       return
     }
-    do {
-      let url = FileManager.default.temporaryDirectory.appendingPathComponent(
-        UUID().uuidString + ".png")
-      try data.write(to: url)
-      pendingFile = url
-      uploadName = prefix + "image-" + UUID().uuidString + ".png"
-      copyAfterUpload = "none"
-      uploadSheet = true
-    } catch { self.error = error.localizedDescription }
+    prepare(name: "image-" + UUID().uuidString + ".png") {
+      try await Self.prepareImage(image)
+    }
+  }
+  nonisolated private static func prepareImage(_ image: UIImage) async throws -> URL {
+    guard let data = image.pngData() else { throw DeckError("无法转换为 PNG", "Could not convert to PNG") }
+    let url = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString + ".png")
+    try data.write(to: url, options: .atomic)
+    return url
   }
 }
 private struct R2ShareSheet: UIViewControllerRepresentable {

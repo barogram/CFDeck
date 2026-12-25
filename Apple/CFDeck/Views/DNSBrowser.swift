@@ -13,6 +13,7 @@ struct DNSBrowser: View {
   @State private var proxyFilter: Bool?
   @State private var loading = false
   @State private var pendingSearch = false
+  @State private var refreshDomains = false
   @State private var message: String?
   @State private var editor: DNSHit?
   @State private var adding: Zone?
@@ -216,11 +217,11 @@ struct DNSBrowser: View {
         : text("\(results.count) 条记录", "\(results.count) records")
           + (api.allowWrites ? "" : text(" · 只读", " · Read only"))
     )
-    .refreshable { await load() }
+    .refreshable { await load(refresh: true) }
     .toolbar {
       ToolbarItemGroup(placement: .primaryAction) {
         Button {
-          Task { await load() }
+          Task { await load(refresh: true) }
         } label: {
           Image(systemName: "arrow.clockwise")
         }.disabled(loading)
@@ -338,7 +339,8 @@ struct DNSBrowser: View {
       page += 1
     }
   }
-  private func load() async {
+  private func load(refresh: Bool = false) async {
+    if refresh { refreshDomains = true }
     if loading {
       pendingSearch = true
       return
@@ -355,7 +357,11 @@ struct DNSBrowser: View {
     let requestedName = search.trimmed
     let requestedKind = kind
     do {
-      if zone == nil { zones = try await all("/zones") }
+      if zone == nil && (zones.isEmpty || refreshDomains) {
+        refreshDomains = false
+        zones = try await all("/zones")
+        if !selectedZone.isEmpty && activeZone == nil { selectedZone = "" }
+      }
       let targets = activeZone.map { [$0] } ?? zones
       var next: [DNSHit] = []
       var failures: [String] = []
@@ -369,6 +375,7 @@ struct DNSBrowser: View {
           next += rows.map { DNSHit(zone: target, record: $0) }
         } catch { failures.append("\(target.name) · \(error.localizedDescription)") }
       }
+      guard !Task.isCancelled, !pendingSearch else { return }
       hits = next
       selection = []
       if !failures.isEmpty {

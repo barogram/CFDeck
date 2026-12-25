@@ -98,7 +98,7 @@ private struct TokenInventory: View {
           }
         }
       }
-      ForEach(filtered, id: \.self) { row in
+      ForEach(filtered, id: \.["id"].string) { row in
         NavigationLink {
           CloudTokenDetail(account: account, service: service, row: row) {
             Task { await load() }

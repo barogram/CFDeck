@@ -17,6 +17,9 @@ struct CFDeckApp: App {
           if phase == .background { Color(uiColor: .systemBackground).ignoresSafeArea() }
         }
     }
+    .onChange(of: phase) {
+      if phase == .background { Task { await RequestSessions.shared.clear() } }
+    }
     .commands {
       CommandGroup(replacing: .appSettings) {
         Button(language == "en" ? "Settings…" : "设置…") { navigation.tab = .settings }

@@ -181,11 +181,9 @@ struct R2Client: Sendable {
     guard method == "GET" || method == "HEAD" || credentials.allowWrites else {
       throw R2Failure(message: "请先在账户设置中允许修改")
     }
-    let session = URLSession(configuration: try API.configuration(credentials.proxy))
-    defer { session.finishTasksAndInvalidate() }
-    let (data, response) = try await session.data(
-      for: request(method, key: key, query: query, body: body, headers: headers),
-      delegate: NoRedirect.shared)
+    let (data, response) = try await RequestSessions.shared.data(
+      request(method, key: key, query: query, body: body, headers: headers),
+      proxy: credentials.proxy, transfer: true)
     guard let response = response as? HTTPURLResponse else {
       throw R2Failure(message: "R2 没有返回 HTTP 响应")
     }
@@ -240,10 +238,7 @@ struct R2Client: Sendable {
   func download(_ key: String, expectedETag: String? = nil) async throws -> URL {
     let headers = expectedETag.flatMap { $0.isEmpty ? nil : ["if-match": $0] } ?? [:]
     let request = try request("GET", key: key, headers: headers)
-    let session = URLSession(configuration: try API.configuration(credentials.proxy))
-    defer { session.finishTasksAndInvalidate() }
-    let (temporary, response) = try await session.download(
-      for: request, delegate: NoRedirect.shared)
+    let (temporary, response) = try await RequestSessions.shared.download(request, proxy: credentials.proxy)
     guard let http = response as? HTTPURLResponse, (200..<300).contains(http.statusCode) else {
       throw R2Failure(message: "下载失败，请检查权限与对象名称")
     }

@@ -82,7 +82,28 @@ extension API {
         else {
           throw DeckError.unexpected
         }
-        rows.append(row)
+        // 概览不保留 Pages 环境变量、部署配置等详情，点开资源时再取最新内容。
+        switch kind {
+        case .pages:
+          let deployment = row["latest_deployment"]
+          rows.append([
+            "name": row["name"], "latest_deployment": [
+              "id": deployment["id"], "environment": deployment["environment"],
+              "latest_stage": ["status": deployment["latest_stage"]["status"]],
+            ],
+          ])
+        case .workers:
+          rows.append(["id": row["id"], "name": row["name"]])
+        case .zones:
+          rows.append([
+            "id": row["id"], "name": row["name"], "status": row["status"], "paused": row["paused"],
+          ])
+        case .registrar:
+          rows.append(.object(row.fields.filter {
+            ["name", "domain_name", "domain", "registry_expires_at", "expires_at", "expires_on", "auto_renew"].contains($0.key)
+          }))
+        default: rows.append(row)
+        }
       }
       guard page.more else { return rows }
       guard !page.rows.isEmpty, cursor == nil || cursor != page.cursor else {

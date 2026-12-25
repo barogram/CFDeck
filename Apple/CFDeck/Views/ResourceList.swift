@@ -27,9 +27,19 @@ struct ResourceList: View {
     }
   }
   private var filtered: [JSON] {
-    rows.filter {
-      query.isEmpty
-        || (kind.title($0) + " " + kind.subtitle($0)).localizedCaseInsensitiveContains(query)
+    guard !query.isEmpty else { return rows }
+    return rows.filter {
+      (kind.title($0) + " " + kind.subtitle($0)).localizedCaseInsensitiveContains(query)
+    }
+  }
+  private struct IdentifiedRow: Identifiable {
+    let id: String
+    let value: JSON
+  }
+  private var identified: [IdentifiedRow] {
+    filtered.enumerated().map { index, row in
+      let key = kind.identifier(row)
+      return IdentifiedRow(id: key.isEmpty ? "index-\(index)" : "id-" + key, value: row)
     }
   }
   var body: some View {
@@ -46,7 +56,8 @@ struct ResourceList: View {
         Label(l.t("此 Token 已设为只读", "Read-only token"), systemImage: "lock").font(.footnote)
           .foregroundStyle(.secondary)
       }
-      ForEach(filtered, id: \.self) { item in
+      ForEach(identified) { entry in
+        let item = entry.value
         NavigationLink {
           if let mail {
             EmailRouting(api: mail, accountID: account.accountID, zone: item.zone)
