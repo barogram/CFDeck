@@ -13,6 +13,7 @@ struct ObjectBrowser: View {
   @State private var search = ""
   @State private var continuation: String?
   @State private var listing: UUID?
+  @State private var loaded = false
   @State private var preparation: Task<Void, Never>?
   @State private var busy = false
   @State private var error: String?
@@ -33,6 +34,7 @@ struct ObjectBrowser: View {
   private func text(_ zh: String, _ en: String) -> String { language.hasPrefix("en") ? en : zh }
   var body: some View {
     List {
+      ReadOnlyNotice(api: credentials)
       if let notice { Section { Text(notice).foregroundStyle(.secondary) } }
       if let error {
         Section {
@@ -97,15 +99,13 @@ struct ObjectBrowser: View {
                 UIPasteboard.general.string = R2Client.markdown(key: object.key, url: url)
               }
             }
-            if credentials.allowWrites {
-              Button(text("复制对象…", "Copy object…"), systemImage: "doc.on.doc") {
-                copyName = ""
-                copying = object
-              }
-              Button(text("删除…", "Delete…"), systemImage: "trash", role: .destructive) {
-                deleting = object
-              }
-            }
+            Button(text("复制对象…", "Copy object…"), systemImage: "doc.on.doc") {
+              copyName = ""
+              copying = object
+            }.disabled(!credentials.allowWrites)
+            Button(text("删除…", "Delete…"), systemImage: "trash", role: .destructive) {
+              deleting = object
+            }.disabled(!credentials.allowWrites)
           } label: {
             Label(text("操作", "Actions"), systemImage: "ellipsis.circle")
           }.disabled(busy)
@@ -115,8 +115,12 @@ struct ObjectBrowser: View {
         Button(text("加载更多", "Load more")) { Task { await load(after: continuation) } }
           .disabled(busy || listing != nil)
       }
-      if !busy && listing == nil && error == nil && objects.isEmpty && folders.isEmpty {
-        ContentUnavailableView(text("此目录为空", "This folder is empty"), systemImage: "tray")
+      if loaded && !busy && listing == nil && error == nil && objects.isEmpty && folders.isEmpty {
+        EmptyResource(title: text("此目录为空", "This folder is empty"), systemImage: "tray") {
+          WriteButton(api: credentials, title: text("上传文件…", "Upload file…"), resume: true) {
+            importing = true
+          }
+        }
       }
     }
     .navigationTitle(prefix.isEmpty ? bucket : prefix)
@@ -140,20 +144,19 @@ struct ObjectBrowser: View {
       folders = []
       objects = []
       continuation = nil
+      loaded = false
       await load()
     }
     .toolbar {
-      if credentials.allowWrites {
-        ToolbarItem(placement: .primaryAction) {
-          Menu {
-            Button(text("上传文件…", "Upload file…"), systemImage: "doc.badge.plus") {
-              importing = true
-            }
-            Button(text("粘贴图片…", "Paste image…"), systemImage: "photo") { pasteImage() }
-          } label: {
-            Label(text("上传", "Upload"), systemImage: "plus")
-          }.disabled(busy)
-        }
+      ToolbarItem(placement: .primaryAction) {
+        WriteButton(api: credentials, title: text("上传文件…", "Upload file…"), resume: true) {
+          importing = true
+        }.disabled(busy || pendingFile != nil || preparation != nil)
+      }
+      ToolbarItem(placement: .primaryAction) {
+        WriteButton(api: credentials, title: text("粘贴图片…", "Paste image…"), icon: "photo") {
+          pasteImage()
+        }.disabled(busy || pendingFile != nil || preparation != nil)
       }
     }
     .fileImporter(isPresented: $importing, allowedContentTypes: [.item]) { result in
@@ -267,6 +270,7 @@ struct ObjectBrowser: View {
         folders += page.folders.filter { paths.insert($0).inserted }
       }
       continuation = page.next == token ? nil : page.next
+      loaded = true
       error = nil
     } catch {
       if !Task.isCancelled && listing == requestID && prefix == currentPrefix {

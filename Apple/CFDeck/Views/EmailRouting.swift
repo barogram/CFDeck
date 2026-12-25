@@ -11,6 +11,7 @@ struct EmailRouting: View {
   @State private var status = ""
   @State private var error: String?
   @State private var busy = false
+  @State private var loaded = false
   @State private var page = 1
   @State private var editor: EmailEditor?
   @State private var deleting: [String: Any]?
@@ -24,6 +25,7 @@ struct EmailRouting: View {
   }
   var body: some View {
     List {
+      ReadOnlyNotice(api: api)
       Section(text("路由状态", "Routing status")) {
         Text(status.isEmpty ? "—" : status)
         NavigationLink(text("收信设置与 MX / SPF", "Mail delivery & MX / SPF")) {
@@ -44,19 +46,20 @@ struct EmailRouting: View {
             Text(
               (rule["enabled"] as? Bool ?? false) ? text("已启用", "Enabled") : text("已停用", "Disabled")
             ).font(.caption)
-            if api.allowWrites {
-              HStack {
-                Button(text("编辑…", "Edit…")) { editor = EmailEditor(rule: rule, catchAll: false) }
-                  .buttonStyle(.borderless)
-                Button(text("删除…", "Delete…"), role: .destructive) { deleting = rule }.buttonStyle(
-                  .borderless)
-              }
+            HStack {
+              WriteButton(api: api, title: text("编辑…", "Edit…"), icon: "pencil", resume: true) {
+                editor = EmailEditor(rule: rule, catchAll: false)
+              }.buttonStyle(.borderless)
+              Button(text("删除…", "Delete…"), role: .destructive) { deleting = rule }
+                .buttonStyle(.borderless).disabled(!api.allowWrites || busy)
             }
           }
         }
-        if api.allowWrites {
-          Button(text("添加规则…", "Add rule…"), systemImage: "plus") {
-            editor = EmailEditor(rule: [:], catchAll: false)
+        if loaded && rules.isEmpty && !busy {
+          EmptyResource(title: text("没有转发规则", "No forwarding rules"), systemImage: "envelope") {
+            WriteButton(api: api, title: text("添加规则…", "Add rule…"), resume: true) {
+              editor = EmailEditor(rule: [:], catchAll: false)
+            }.disabled(busy)
           }
         }
         HStack {
@@ -75,11 +78,12 @@ struct EmailRouting: View {
       }
       Section("Catch-all") {
         Text(actionSummary(catchAll))
-        if api.allowWrites {
-          Button(text("配置 Catch-all…", "Configure catch-all…")) {
-            editor = EmailEditor(rule: catchAll, catchAll: true)
-          }
-        }
+        WriteButton(
+          api: api, title: text("配置 Catch-all…", "Configure catch-all…"), icon: "pencil",
+          resume: true
+        ) {
+          editor = EmailEditor(rule: catchAll, catchAll: true)
+        }.disabled(busy)
       }
       Section(text("目的地址", "Destination addresses")) {
         ForEach(Array(addresses.enumerated()), id: \.offset) { _, item in
@@ -89,19 +93,26 @@ struct EmailRouting: View {
               item["verified"] is String
                 ? text("已验证", "Verified") : text("等待验证", "Awaiting verification")
             ).font(.caption).foregroundStyle(.secondary)
-            if api.allowWrites {
-              Button(text("删除目的地址…", "Delete destination…"), role: .destructive) {
-                addressConfirmation = ""
-                removingAddress = item
-              }.buttonStyle(.borderless)
-            }
+            Button(text("删除目的地址…", "Delete destination…"), role: .destructive) {
+              addressConfirmation = ""
+              removingAddress = item
+            }.buttonStyle(.borderless).disabled(!api.allowWrites || busy)
           }
         }
-        if api.allowWrites {
-          Button(text("验证新地址…", "Verify new address…")) { addingAddress = true }
+        if loaded && addresses.isEmpty && error == nil {
+          Text(text("没有目的地址", "No destination addresses")).foregroundStyle(.secondary)
         }
+        WriteButton(api: api, title: text("验证新地址…", "Verify new address…"), resume: true) {
+          addingAddress = true
+        }
+        .disabled(busy)
       }
     }.navigationTitle(text("邮件路由", "Email Routing"))
+      .toolbar {
+        WriteButton(api: api, title: text("添加规则…", "Add rule…"), resume: true) {
+          editor = EmailEditor(rule: [:], catchAll: false)
+        }.disabled(busy || !loaded)
+      }
       .overlay { if busy { ProgressView() } }
       .refreshable { await load() }.task { await load() }
       .sheet(item: $editor) { item in
@@ -167,9 +178,11 @@ struct EmailRouting: View {
     }.joined(separator: "\n")
   }
   @MainActor private func load() async {
+    guard !busy else { return }
     busy = true
     defer { busy = false }
     error = nil
+    loaded = false
     do {
       let data = try await emailResult(api, "GET", path)
       status =
@@ -181,7 +194,11 @@ struct EmailRouting: View {
         try await emailResult(
           api, "GET", path + "/rules", query: ["page": String(page), "per_page": "50"])
         as? [[String: Any]] ?? []
-    } catch { self.error = error.localizedDescription }
+      loaded = true
+    } catch {
+      rules = []
+      self.error = error.localizedDescription
+    }
     do {
       catchAll =
         try await emailResult(api, "GET", path + "/rules/catch_all") as? [String: Any] ?? [:]
@@ -283,6 +300,7 @@ private struct EmailRuleForm: View {
   var body: some View {
     NavigationStack {
       Form {
+        ReadOnlyNotice(api: api)
         if !catchAll {
           TextField(text("规则名称", "Rule name"), text: $name)
           TextField(text("邮箱别名", "Email alias"), text: $alias).textInputAutocapitalization(.never)

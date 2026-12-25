@@ -9,6 +9,7 @@ struct AccessBrowser: View {
   }
   var body: some View {
     List {
+      ReadOnlyNotice(api: api)
       NavigationLink(t("自托管应用", "Self-hosted applications")) {
         ACCollection(
           api: api, path: "/accounts/\(accountID)/access/apps", kind: "app",
@@ -32,6 +33,8 @@ struct ACCollection: View {
   @State private var rows: [TNItem] = []
   @State private var editor: TNItem?
   @State private var adding = false
+  @State private var loaded = false
+  @State private var busy = false
   @State private var error: String?
   @State private var removing: TNItem?
   private func t(_ zh: String, _ en: String) -> String {
@@ -39,6 +42,7 @@ struct ACCollection: View {
   }
   var body: some View {
     List {
+      ReadOnlyNotice(api: api)
       if let error { Text(error).foregroundStyle(.orange) }
       ForEach(rows) { row in
         NavigationLink {
@@ -56,16 +60,24 @@ struct ACCollection: View {
           }
         }.swipeActions {
           Button(t("删除…", "Delete…"), role: .destructive) { removing = row }.disabled(
-            !api.allowWrites)
+            !api.allowWrites || busy)
+        }.contextMenu {
+          Button(t("删除…", "Delete…"), systemImage: "trash", role: .destructive) {
+            removing = row
+          }.disabled(!api.allowWrites || busy)
+        }
+      }
+      if busy { ProgressView() }
+      if loaded && !busy && rows.isEmpty && error == nil {
+        EmptyResource(title: t("暂无资源", "No resources"), systemImage: "lock.shield") {
+          WriteButton(api: api, title: t("添加…", "Add…"), resume: true) { adding = true }
         }
       }
     }.navigationTitle(title).task { await load() }.refreshable { await load() }
       .toolbar {
-        Button {
+        WriteButton(api: api, title: t("添加…", "Add…"), resume: true) {
           adding = true
-        } label: {
-          Image(systemName: "plus")
-        }.disabled(!api.allowWrites)
+        }.disabled(busy)
       }
       .sheet(isPresented: $adding) {
         NavigationStack {
@@ -82,9 +94,13 @@ struct ACCollection: View {
       }
   }
   private func load() async {
+    guard !busy else { return }
+    busy = true
+    defer { busy = false }
     do {
       let all = try await tnList(api, path: path)
       rows = kind == "app" ? all.filter { $0.value["type"] as? String == "self_hosted" } : all
+      loaded = true
       error = nil
     } catch { self.error = error.localizedDescription }
   }
@@ -124,6 +140,7 @@ struct ACAppDetail: View {
   }
   var body: some View {
     List {
+      ReadOnlyNotice(api: api)
       Section {
         Button(t("应用设置…", "Application settings…")) { editing = true }
         Button(t("绑定策略与顺序…", "Policy links and order…")) { links = true }
@@ -174,6 +191,7 @@ struct ACEditor: View {
   }
   var body: some View {
     Form {
+      ReadOnlyNotice(api: api)
       TextField(t("名称", "Name"), text: $name)
       if kind == "app" {
         TextField(t("公网域名", "Public hostname"), text: $hostname).textInputAutocapitalization(.never)
@@ -232,7 +250,8 @@ struct ACEditor: View {
           Button(t("取消", "Cancel")) { dismiss() }.disabled(busy)
         }
         ToolbarItem(placement: .confirmationAction) {
-          Button(t("保存…", "Save…")) { confirm = true }.disabled(!api.allowWrites || busy)
+          WriteButton(api: api, title: t("保存…", "Save…"), icon: "checkmark") { confirm = true }
+            .disabled(busy)
         }
       }.confirmationDialog(t("保存 Access 更改？", "Save Access changes?"), isPresented: $confirm) {
         Button(t("保存", "Save")) { Task { await save() } }
@@ -390,6 +409,7 @@ struct ACPolicyLinks: View {
   }
   var body: some View {
     List {
+      ReadOnlyNotice(api: api)
       if let error { Text(error).foregroundStyle(.orange) }
       Section(t("执行顺序", "Execution order")) {
         ForEach(links) { row in

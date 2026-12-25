@@ -22,6 +22,8 @@ struct EmailDNSView: View {
     List {
       if !message.isEmpty { Text(message).foregroundStyle(.secondary) }
       if busy { ProgressView() }
+      ReadOnlyNotice(api: mail)
+      if let dns, dns.permission !== mail.permission { ReadOnlyNotice(api: dns) }
       if let snapshot, let dns {
         records(l.t("所需记录", "Required records"), snapshot.required)
         records(l.t("现有 MX 与 SPF", "Current MX & SPF"), snapshot.current)
@@ -48,7 +50,12 @@ struct EmailDNSView: View {
             }.disabled(busy)
           }
         } else if !submitted {
-          Text(l.t("操作需要允许修改 DNS 和邮件路由", "Enable changes for both DNS and Email Routing."))
+          WriteButton(api: dns.allowWrites ? mail : dns, title: action + "…", icon: "checkmark") {
+            if dns.allowWrites && mail.allowWrites {
+              text = ""
+              confirm = true
+            }
+          }.disabled(busy)
         }
       }
       Button(l.t("刷新", "Refresh")) { Task { await load() } }.disabled(busy)

@@ -8,6 +8,8 @@ struct BulkRedirects: View {
   @State private var name = ""
   @State private var description = ""
   @State private var adding = false
+  @State private var loaded = false
+  @State private var busy = false
   @State private var error: String?
   private var base: String { "/accounts/\(accountID)/rules/lists" }
   private func t(_ zh: String, _ en: String) -> String {
@@ -15,6 +17,7 @@ struct BulkRedirects: View {
   }
   var body: some View {
     List {
+      ReadOnlyNotice(api: api)
       if let error { Text(error).foregroundStyle(.orange) }
       ForEach(lists) { list in
         NavigationLink {
@@ -27,15 +30,20 @@ struct BulkRedirects: View {
           }
         }
       }
+      if busy { ProgressView() }
+      if loaded && !busy && lists.isEmpty && error == nil {
+        EmptyResource(title: t("没有重定向列表", "No redirect lists"), systemImage: "arrow.turn.up.right")
+        {
+          WriteButton(api: api, title: t("添加列表…", "Add list…"), resume: true) { adding = true }
+        }
+      }
     }.navigationTitle(t("批量重定向", "Bulk Redirects"))
       .navigationSubtitle(t("账户级网址跳转规则", "Account URL redirects"))
       .task { await load() }.refreshable { await load() }
       .toolbar {
-        Button {
+        WriteButton(api: api, title: t("添加列表…", "Add list…"), resume: true) {
           adding = true
-        } label: {
-          Image(systemName: "plus")
-        }.disabled(!api.allowWrites)
+        }.disabled(busy)
       }
       .alert(t("创建重定向列表", "Create redirect list"), isPresented: $adding) {
         TextField(
@@ -46,12 +54,18 @@ struct BulkRedirects: View {
       }
   }
   private func load() async {
+    guard !busy else { return }
+    busy = true
+    defer { busy = false }
     do {
       lists = try await tnList(api, path: base).filter { $0.value["kind"] as? String == "redirect" }
+      loaded = true
       error = nil
     } catch { self.error = error.localizedDescription }
   }
   private func create() async {
+    guard !busy else { return }
+    busy = true
     do {
       guard api.allowWrites, name.range(of: "^[a-z0-9_]+$", options: .regularExpression) != nil
       else { throw TNError(message: "Invalid list name") }
@@ -60,8 +74,12 @@ struct BulkRedirects: View {
         body: TNJSON.data(["name": name, "description": description, "kind": "redirect"]))
       name = ""
       description = ""
+      busy = false
       await load()
-    } catch { self.error = error.localizedDescription }
+    } catch {
+      busy = false
+      self.error = error.localizedDescription
+    }
   }
 }
 struct BRDetail: View {
@@ -92,13 +110,15 @@ struct BRDetail: View {
   }
   var body: some View {
     List {
+      ReadOnlyNotice(api: api)
       if let error { Text(error).foregroundStyle(.orange).textSelection(.enabled) }
       if busy { ProgressView() }
       Section(t("列表", "List")) {
         LabeledContent(t("名称", "Name"), value: list.name)
         TextField(t("描述", "Description"), text: $description)
-        Button(t("保存描述", "Save description")) { Task { await updateDescription() } }.disabled(
-          !api.allowWrites || busy)
+        WriteButton(api: api, title: t("保存描述", "Save description"), icon: "checkmark") {
+          Task { await updateDescription() }
+        }.disabled(busy)
       }
       Section(t("流量规则", "Traffic rule")) {
         if let rule {
@@ -127,16 +147,20 @@ struct BRDetail: View {
               !api.allowWrites || busy)
           }
         }
-        Button(t("添加条目…", "Add entry…")) {
-          editor = nil
-          itemText =
-            "{\"redirect\":{\"source_url\":\"https://example.com/old\",\"target_url\":\"https://example.com/new\",\"status_code\":301,\"include_subdomains\":false,\"subpath_matching\":false,\"preserve_query_string\":true,\"preserve_path_suffix\":false}}"
-          showEditor = true
-        }.disabled(!api.allowWrites || busy)
+        if !busy && rows.isEmpty && error == nil {
+          Text(t("没有重定向条目", "No redirect entries")).foregroundStyle(.secondary)
+        }
+        WriteButton(api: api, title: t("添加条目…", "Add entry…"), resume: true) {
+          addEntry()
+        }.disabled(busy)
       }
       Button(t("删除列表…", "Delete list…"), role: .destructive) { deleteList = true }.disabled(
         !api.allowWrites || busy)
     }.navigationTitle(list.name).task { await load() }.refreshable { await load() }
+      .toolbar {
+        WriteButton(api: api, title: t("添加条目…", "Add entry…"), resume: true) { addEntry() }
+          .disabled(busy)
+      }
       .sheet(isPresented: $showEditor) {
         NavigationStack {
           Form {
@@ -227,6 +251,12 @@ struct BRDetail: View {
       ruleset = try await entrypoint()
       error = nil
     } catch { self.error = error.localizedDescription }
+  }
+  private func addEntry() {
+    editor = nil
+    itemText =
+      "{\"redirect\":{\"source_url\":\"https://example.com/old\",\"target_url\":\"https://example.com/new\",\"status_code\":301,\"include_subdomains\":false,\"subpath_matching\":false,\"preserve_query_string\":true,\"preserve_path_suffix\":false}}"
+    showEditor = true
   }
   private func updateDescription() async {
     do {

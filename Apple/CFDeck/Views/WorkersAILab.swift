@@ -24,17 +24,21 @@ struct WorkersAILab: View {
   }
   var body: some View {
     List {
+      ReadOnlyNotice(api: api)
       UsageCard(api: api, metric: .neurons)
       if let error { Section { Text(error).foregroundStyle(.red) } }
       Section("BGE · bge-base-en-v1.5") {
         TextField(text("需要生成向量的文本", "Text to embed"), text: $input, axis: .vertical).lineLimit(
           3...8)
-        Button(text("生成向量…", "Generate embedding…")) { approveEmbed = true }.disabled(
-          !api.allowWrites || busy || input.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+        WriteButton(api: api, title: text("生成向量…", "Generate embedding…"), icon: "waveform") {
+          approveEmbed = true
+        }.disabled(
+          busy || input.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
       }
       Section("Whisper") {
-        Button(text("选择 WAV 文件…", "Choose WAV file…")) { audioImport = true }.disabled(
-          !api.allowWrites || busy)
+        WriteButton(api: api, title: text("选择 WAV 文件…", "Choose WAV file…"), icon: "waveform") {
+          audioImport = true
+        }.disabled(busy)
         Text(text("WAV 格式，最大 2 MiB", "WAV format, up to 2 MiB")).font(.caption).foregroundStyle(
           .secondary)
       }

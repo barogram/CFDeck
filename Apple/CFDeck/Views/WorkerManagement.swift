@@ -33,26 +33,27 @@ private struct WorkerSchedules: View {
   }
   var body: some View {
     Form {
+      ReadOnlyNotice(api: controls.api)
       if let error { Section { Text(error).foregroundStyle(.red) } }
       Section {
         ForEach(expressions.indices, id: \.self) { index in
           HStack {
             TextField("*/30 * * * *", text: $expressions[index])
               .font(.body.monospaced()).textInputAutocapitalization(.never).autocorrectionDisabled()
-            if controls.api.allowWrites {
-              Button(role: .destructive) {
-                expressions.remove(at: index)
-              } label: {
-                Image(systemName: "minus.circle.fill")
-              }.buttonStyle(.borderless).accessibilityLabel(l.t("移除触发器", "Remove trigger"))
-            }
+              .disabled(!controls.api.allowWrites)
+            WriteButton(
+              api: controls.api, title: l.t("移除触发器", "Remove trigger"), icon: "minus.circle.fill"
+            ) {
+              expressions.remove(at: index)
+            }.buttonStyle(.borderless).foregroundStyle(.red)
           }
         }
         if expressions.isEmpty && snapshot != nil {
-          Text(l.t("未设置触发器", "No triggers configured")).foregroundStyle(.secondary)
-        }
-        if controls.api.allowWrites && snapshot != nil {
-          Button(l.t("添加触发器", "Add trigger"), systemImage: "plus") { expressions.append("") }
+          EmptyResource(title: l.t("未设置触发器", "No triggers configured"), systemImage: "clock") {
+            WriteButton(api: controls.api, title: l.t("添加触发器…", "Add trigger…"), resume: true) {
+              expressions.append("")
+            }
+          }
         }
       } header: {
         Text("Cron · UTC")
@@ -63,16 +64,21 @@ private struct WorkerSchedules: View {
             "Five fields represent minute, hour, day, month and weekday in UTC. Changes can take several minutes to propagate."
           ))
       }
-      if controls.api.allowWrites && snapshot != nil {
+      if snapshot != nil {
         Section {
-          Button(l.t("保存触发器…", "Save triggers…")) { confirm = true }
+          WriteButton(api: controls.api, title: l.t("保存触发器…", "Save triggers…"), icon: "checkmark")
+          { confirm = true }
             .disabled(!changed || busy)
         }
       }
       if busy { ProgressView() }
-    }.disabled(busy || (!controls.api.allowWrites && snapshot != nil))
+    }.disabled(busy)
       .navigationTitle(l.t("定时触发器", "Cron triggers"))
       .toolbar {
+        WriteButton(api: controls.api, title: l.t("添加触发器…", "Add trigger…"), resume: true) {
+          expressions.append("")
+        }
+        .disabled(busy || snapshot == nil)
         Button(l.t("刷新", "Refresh"), systemImage: "arrow.clockwise") { Task { await load() } }
           .disabled(busy)
       }
@@ -133,6 +139,7 @@ private struct WorkerAccess: View {
 
   var body: some View {
     Form {
+      ReadOnlyNotice(api: controls.api)
       if let error { Section { Text(error).foregroundStyle(.red) } }
       if let snapshot {
         Section {
@@ -144,13 +151,13 @@ private struct WorkerAccess: View {
               "启用后可通过 Cloudflare 分配的 workers.dev 地址公开访问 Worker 或版本预览",
               "Enables public access through Cloudflare workers.dev or version preview URLs"))
         }.disabled(!controls.api.allowWrites || busy)
-        if controls.api.allowWrites {
-          Button(l.t("保存访问设置…", "Save access settings…")) { confirm = true }.disabled(
+        WriteButton(
+          api: controls.api, title: l.t("保存访问设置…", "Save access settings…"), icon: "checkmark"
+        ) { confirm = true }.disabled(
             busy
               || (snapshot["enabled"] == .bool(enabled)
                 && snapshot["previews_enabled"] == .bool(previews))
           )
-        }
       }
       if busy { ProgressView() }
     }.navigationTitle(l.t("访问设置", "Access settings"))
@@ -205,6 +212,7 @@ private struct WorkerScriptSettings: View {
   @State private var confirm = false
   var body: some View {
     Form {
+      ReadOnlyNotice(api: controls.api)
       if let error { Section { Text(error).foregroundStyle(.red) } }
       if let snapshot {
         Section {
@@ -218,15 +226,15 @@ private struct WorkerScriptSettings: View {
               "Logpush 需要相应套餐和日志目的地。最多 10 个标签。",
               "Logpush requires an eligible plan and log destination. Up to 10 tags."))
         }.disabled(!controls.api.allowWrites || busy)
-        if controls.api.allowWrites {
-          Button(l.t("保存脚本设置…", "Save script settings…")) { confirm = true }.disabled(
+        WriteButton(
+          api: controls.api, title: l.t("保存脚本设置…", "Save script settings…"), icon: "checkmark"
+        ) { confirm = true }.disabled(
             busy
               || (try? WorkerControls.settingsBody(
                 expected: snapshot, logpush: logpush, tags: tags, observability: observability
               )
               .fields.isEmpty) == true
           )
-        }
         if snapshot["observability"] != .null {
           Section(l.t("可观测性", "Observability")) {
             LabeledContent(
@@ -332,6 +340,7 @@ private struct WorkerTraffic: View {
   }
   var body: some View {
     Form {
+      ReadOnlyNotice(api: controls.api)
       if let error { Section { Text(error).foregroundStyle(.red) } }
       if let snapshot {
         Section(l.t("当前生产流量", "Current production traffic")) {
@@ -347,9 +356,13 @@ private struct WorkerTraffic: View {
           versionPicker(l.t("版本 B", "Version B"), selection: $second)
           LabeledContent(l.t("版本 A 流量", "Version A traffic"), value: "\(Int(percentage))%")
           Slider(value: $percentage, in: 1...99, step: 1)
+            .disabled(!controls.api.allowWrites)
           LabeledContent(l.t("版本 B 流量", "Version B traffic"), value: "\(100 - Int(percentage))%")
           TextField(l.t("部署说明", "Deployment message"), text: $message)
-          Button(l.t("部署流量分配…", "Deploy traffic allocation…")) { confirm = true }
+          WriteButton(
+            api: controls.api, title: l.t("部署流量分配…", "Deploy traffic allocation…"),
+            icon: "arrow.triangle.branch"
+          ) { confirm = true }
             .disabled(payload == nil || snapshot == nil)
         } footer: {
           Text(
@@ -357,7 +370,7 @@ private struct WorkerTraffic: View {
               "保存后立即影响生产请求。涉及 Durable Objects 的不兼容版本可能无法分流。",
               "Saving changes production requests. Incompatible Durable Objects versions may not support split traffic."
             ))
-        }.disabled(!controls.api.allowWrites || busy)
+        }.disabled(busy)
       } else if !busy && error == nil {
         Text(l.t("至少需要两个已上传版本", "Upload at least two versions first")).foregroundStyle(.secondary)
       }

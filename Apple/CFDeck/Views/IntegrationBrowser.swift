@@ -15,6 +15,8 @@ struct IntegrationBrowser: View {
   let resource: String
   @State private var rows: [[String: Any]] = []
   @State private var section = ""
+  @State private var loaded = false
+  @State private var requestID = UUID()
   @State private var busy = false
   @State private var error: String?
   @State private var selected: IntegrationAction?
@@ -58,8 +60,10 @@ struct IntegrationBrowser: View {
   }
   var body: some View {
     List {
+      ReadOnlyNotice(api: api)
       Section {
-        Picker(text("资源", "Resources"), selection: $section) {
+        Picker(text("资源", "Resources"), selection: Binding(get: { active }, set: { section = $0 }))
+        {
           ForEach(scopes, id: \.0) { Text($0.1).tag($0.0) }
         }
       }
@@ -98,20 +102,25 @@ struct IntegrationBrowser: View {
                 Task { await inspectPath("/public-resource/\(escaped(identifier))/targets") }
               }
             }
-            if api.allowWrites {
-              ForEach(actions(row)) { action in
-                Button(action.title, role: action.method == "DELETE" ? .destructive : nil) {
-                  selected = action
-                }
-              }
+            ForEach(actions(row)) { action in
+              Button(
+                action.title, systemImage: action.method == "DELETE" ? "trash" : "pencil",
+                role: action.method == "DELETE" ? .destructive : nil
+              ) {
+                selected = action
+              }.foregroundStyle(action.method == "DELETE" ? Color.red : Color.primary)
             }
           } label: {
             Label(text("操作", "Actions"), systemImage: "ellipsis.circle")
           }.disabled(busy)
         }.padding(.vertical, 4)
       }
-      if !busy && rows.isEmpty {
-        ContentUnavailableView(text("没有资源", "No resources"), systemImage: "tray")
+      if loaded && !busy && rows.isEmpty && error == nil {
+        EmptyResource(title: text("没有资源", "No resources"), systemImage: "tray") {
+          if let create = createAction {
+            WriteButton(api: api, title: create.title, resume: true) { selected = create }
+          }
+        }
       }
       if kind == "pangolin" || kind == "resend" {
         HStack {
@@ -134,23 +143,18 @@ struct IntegrationBrowser: View {
     .navigationTitle(name)
     .overlay { if busy { ProgressView() } }
     .refreshable { await load() }
-    .task {
-      section = scopes[0].0
-      await load()
-    }
-    .onChange(of: section) { _, _ in
+    .onChange(of: active) { _, _ in
       page = 1
       after = []
-      Task { await load() }
+      loaded = false
+      rows = []
     }
+    .task(id: active) { await load() }
     .toolbar {
-      if api.allowWrites, let create = createAction {
+      if let create = createAction {
         ToolbarItem(placement: .primaryAction) {
-          Button {
-            selected = create
-          } label: {
-            Label(create.title, systemImage: "plus")
-          }
+          WriteButton(api: api, title: create.title, resume: true) { selected = create }.disabled(
+            busy)
         }
       }
     }
@@ -207,8 +211,11 @@ struct IntegrationBrowser: View {
     return name
   }
   @MainActor private func load() async {
+    let id = UUID()
+    let current = active
+    requestID = id
     busy = true
-    defer { busy = false }
+    defer { if requestID == id { busy = false } }
     do {
       let data = try await api.request(
         "GET", endpoint,
@@ -218,6 +225,7 @@ struct IntegrationBrowser: View {
             ? (after.last.map { ["limit": "50", "after": $0] } ?? ["limit": "50"]) : [:],
         purpose: kind == "resend" ? "observe" : "")
       let json = try JSONSerialization.jsonObject(with: data)
+      guard requestID == id, current == active, !Task.isCancelled else { return }
       more = (json as? [String: Any])?["has_more"] as? Bool ?? false
       var value = json
       if let envelope = json as? [String: Any], let data = envelope["data"] { value = data }
@@ -236,8 +244,14 @@ struct IntegrationBrowser: View {
               "无法读取服务返回的数据", "The service returned an unsupported response")
           ])
       }
+      loaded = true
       error = nil
-    } catch { self.error = error.localizedDescription }
+    } catch {
+      guard requestID == id, current == active, !Task.isCancelled else { return }
+      rows = []
+      loaded = false
+      self.error = error.localizedDescription
+    }
   }
   @MainActor private func inspectPath(_ path: String) async {
     do {
@@ -379,6 +393,7 @@ private struct IntegrationEdit: View {
   var body: some View {
     NavigationStack {
       Form {
+        ReadOnlyNotice(api: api)
         Section {
           ForEach(action.fields, id: \.0) { key, title in
             TextField(
@@ -398,8 +413,10 @@ private struct IntegrationEdit: View {
             Button(language.hasPrefix("en") ? "Cancel" : "取消") { dismiss() }.disabled(busy)
           }
           ToolbarItem(placement: .confirmationAction) {
-            Button(language.hasPrefix("en") ? "Save" : "保存") { Task { await save() } }.disabled(
-              busy || loading || !confirmation || !api.allowWrites
+            WriteButton(
+              api: api, title: language.hasPrefix("en") ? "Save" : "保存", icon: "checkmark"
+            ) { Task { await save() } }.disabled(
+              busy || loading || !confirmation
                 || (identityPath != nil && snapshot == nil))
           }
         }

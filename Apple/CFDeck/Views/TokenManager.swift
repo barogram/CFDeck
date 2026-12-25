@@ -56,10 +56,7 @@ private struct TokenInventory: View {
         } label: {
           LabeledContent(account.label, value: credential).foregroundStyle(.primary)
         }
-        if !service.api.allowWrites {
-          Label(l.t("此 Token 已设为只读", "Read-only token"), systemImage: "lock")
-            .font(.footnote).foregroundStyle(.secondary)
-        }
+        ReadOnlyNotice(api: service.api)
       } footer: {
         Text(
           service.owner == .account
@@ -121,17 +118,26 @@ private struct TokenInventory: View {
       } else if more {
         Button(l.t("载入更多", "Load more")) { Task { await load(next: true) } }
       } else if error.isEmpty && filtered.isEmpty {
-        ContentUnavailableView(l.t("没有符合条件的令牌", "No matching tokens"), systemImage: "key")
+        if search.isEmpty && status.isEmpty {
+          EmptyResource(title: l.t("暂无令牌", "No tokens"), systemImage: "key") {
+            WriteButton(api: service.api, title: l.t("创建令牌…", "Create token…"), resume: true) {
+              creating = true
+            }
+            .disabled(needsPermission)
+          }
+        } else {
+          ContentUnavailableView.search(text: search)
+        }
       }
     }
     .searchable(text: $search, prompt: l.t("搜索已载入的令牌名称或 ID", "Find a loaded token by name or ID"))
     .toolbar {
       Button(l.t("刷新", "Refresh"), systemImage: "arrow.clockwise") { Task { await load() } }
         .disabled(loading)
-      if service.api.allowWrites {
-        Button(l.t("创建令牌…", "Create token…"), systemImage: "plus") { creating = true }
-          .accessibilityIdentifier("createCloudToken").disabled(loading || needsPermission)
+      WriteButton(api: service.api, title: l.t("创建令牌…", "Create token…"), resume: true) {
+        creating = true
       }
+      .accessibilityIdentifier("createCloudToken").disabled(loading || needsPermission)
     }
     .sheet(isPresented: $configuring) { AccountEditor(account: account) }
     .sheet(isPresented: $creating) {
@@ -206,6 +212,7 @@ private struct CloudTokenDetail: View {
   }
   var body: some View {
     List {
+      ReadOnlyNotice(api: service.api)
       if busy { ProgressView() }
       if !error.isEmpty {
         Text(error).foregroundStyle(.red)
@@ -241,20 +248,24 @@ private struct CloudTokenDetail: View {
             Text(live["condition"].pretty).font(.caption.monospaced()).textSelection(.enabled)
           }
         }
-        if service.api.allowWrites {
-          Section {
+        Section {
             if ["active", "disabled"].contains(live["status"].string) {
-              Button(l.t("编辑权限与有效期…", "Edit token…")) { editing = true }
+            WriteButton(
+              api: service.api, title: l.t("编辑权限与有效期…", "Edit token…"), icon: "pencil", resume: true
+            ) { editing = true }
               let toggle: Action = live["status"].string == "active" ? .disable : .enable
-              Button(title(toggle) + "…") { action = toggle }
-              Button(title(.roll) + "…") { action = .roll }
+            WriteButton(api: service.api, title: title(toggle) + "…", icon: "power") {
+              action = toggle
             }
-            Button(title(.revoke) + "…", role: .destructive) {
+            WriteButton(api: service.api, title: title(.roll) + "…", icon: "arrow.clockwise") {
+              action = .roll
+            }
+            }
+          WriteButton(api: service.api, title: title(.revoke) + "…", icon: "trash") {
               confirmation = ""
               action = .revoke
-            }
+          }.foregroundStyle(.red)
           }
-        }
       }
     }.disabled(busy)
       .navigationTitle(name).navigationBarTitleDisplayMode(.inline)

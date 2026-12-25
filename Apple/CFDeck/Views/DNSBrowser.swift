@@ -17,6 +17,9 @@ struct DNSBrowser: View {
   @State private var message: String?
   @State private var editor: DNSHit?
   @State private var adding: Zone?
+  @State private var choosingDomain = false
+  @State private var addingSite = false
+  @State private var loaded = false
   @State private var deleting: DNSHit?
   @State private var selection: Set<String> = []
   @State private var batchDelete = false
@@ -163,10 +166,26 @@ struct DNSBrowser: View {
       Text(text("仅 DNS", "DNS only")).font(.caption).foregroundStyle(.secondary)
     }
   }
+  private var needsSite: Bool { zone == nil && zones.isEmpty && loaded && message == nil }
+  private var addButton: some View {
+    WriteButton(
+      api: api, title: needsSite ? text("添加站点…", "Add site…") : text("添加记录…", "Add record…"),
+      resume: true
+    ) {
+      if needsSite {
+        addingSite = true
+      } else if let activeZone {
+        adding = activeZone
+      } else {
+        choosingDomain = true
+      }
+    }.disabled(loading || (!needsSite && activeZone == nil && zones.isEmpty))
+  }
   var body: some View {
     let results = visibleHits
     List {
       Section { filters.listRowInsets(EdgeInsets()).listRowBackground(Color.clear) }
+      ReadOnlyNotice(api: api)
       if let message { Section { Text(message).foregroundStyle(.orange).textSelection(.enabled) } }
       if loading { ProgressView() }
       ForEach(results) { hit in
@@ -185,11 +204,11 @@ struct DNSBrowser: View {
           recordInfo(hit.record).contentShape(.rect).onTapGesture { editor = hit }
           Menu {
             Button(text("检查公开解析…", "Check public DNS…"), systemImage: "network") { lookup = hit }
-            Button(text("编辑…", "Edit…"), systemImage: "pencil") { editor = hit }.disabled(
-              !api.allowWrites)
+            Button(text("编辑…", "Edit…"), systemImage: "pencil") { editor = hit }
             if hit.record.proxiable == true {
-              Button(text("切换代理…", "Toggle proxy…"), systemImage: "cloud") { editor = hit }
-                .disabled(!api.allowWrites)
+              Button(text("切换代理…", "Toggle proxy…"), systemImage: "cloud") {
+                editor = hit
+              }
             }
             Button(text("删除…", "Delete…"), systemImage: "trash", role: .destructive) {
               deleting = hit
@@ -202,10 +221,20 @@ struct DNSBrowser: View {
             !api.allowWrites)
         }
       }
-      if !loading && results.isEmpty && message == nil {
-        ContentUnavailableView(
-          text("没有符合条件的记录", "No matching records"),
-          systemImage: "line.3.horizontal.decrease.circle")
+      if loaded && !loading && results.isEmpty && message == nil {
+        if needsSite || (search.trimmed.isEmpty && kind.isEmpty && proxyFilter == nil) {
+          EmptyResource(
+            title: needsSite
+              ? text("没有可用站点", "No sites available") : text("没有 DNS 记录", "No DNS records"),
+            systemImage: "point.3.connected.trianglepath.dotted"
+          ) {
+            addButton
+          }
+        } else {
+          ContentUnavailableView(
+            text("没有符合条件的记录", "No matching records"),
+            systemImage: "line.3.horizontal.decrease.circle")
+        }
       }
     }
     .navigationTitle(zone?.name ?? text("DNS 记录", "DNS records"))
@@ -225,15 +254,8 @@ struct DNSBrowser: View {
         } label: {
           Image(systemName: "arrow.clockwise")
         }.disabled(loading)
+        addButton.accessibilityIdentifier("addDNS")
         Menu {
-          if let activeZone {
-            Button(text("添加记录…", "Add record…"), systemImage: "plus") { adding = activeZone }
-              .disabled(!api.allowWrites)
-          } else {
-            Menu(text("添加记录…", "Add record…"), systemImage: "plus") {
-              ForEach(zones) { target in Button(target.name) { adding = target } }
-            }.disabled(!api.allowWrites || zones.isEmpty)
-          }
           Button(text("导入 / 导出…", "Import / Export…"), systemImage: "arrow.up.arrow.down") {
             transfer = true
           }.disabled(activeZone == nil)
@@ -245,13 +267,25 @@ struct DNSBrowser: View {
             text("删除所选记录…", "Delete selected records…"), systemImage: "trash", role: .destructive
           ) { batchDelete = true }.disabled(selection.isEmpty || !api.allowWrites)
         } label: {
-          Image(systemName: "plus.circle")
+          Label(text("更多操作", "More actions"), systemImage: "ellipsis.circle")
         }
+      }
+    }
+    .confirmationDialog(
+      text("选择目标域名", "Choose a domain"), isPresented: $choosingDomain, titleVisibility: .visible
+    ) {
+      ForEach(zones) { target in
+        Button(target.name) { adding = target }
       }
     }
     .sheet(item: $editor) { hit in
       NavigationStack {
         DNSEditor(api: api, zone: hit.zone, original: hit.record) { Task { await load() } }
+      }
+    }
+    .sheet(isPresented: $addingSite) {
+      ResourceEditor(endpoint: Endpoint(.zones, api: api), row: nil) {
+        Task { await load(refresh: true) }
       }
     }
     .sheet(item: $adding) { target in
@@ -377,6 +411,7 @@ struct DNSBrowser: View {
       }
       guard !Task.isCancelled, !pendingSearch else { return }
       hits = next
+      loaded = true
       selection = []
       if !failures.isEmpty {
         message =
@@ -434,6 +469,7 @@ struct DNSEditor: View {
   }
   var body: some View {
     Form {
+      ReadOnlyNotice(api: api)
       Section(zone.name) {
         Picker(t("类型", "Type"), selection: $type) {
           ForEach(DNSRules.types, id: \.self) { Text($0).tag($0) }
@@ -554,6 +590,7 @@ struct DNSTransfer: View {
         Button(t("导出…", "Export…")) { Task { await export() } }.disabled(busy)
       }
       Section(t("导入 BIND 文件", "Import BIND file")) {
+        ReadOnlyNotice(api: api)
         Text(
           t(
             "导入会向当前域名添加仅 DNS 记录。请先检查文件，移除 SOA 和根域名 NS 记录，并避免已有名称",

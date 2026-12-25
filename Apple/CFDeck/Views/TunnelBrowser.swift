@@ -47,6 +47,7 @@ struct TunnelBrowser: View {
   @State private var error: String?
   @State private var busy = false
   @State private var adding = false
+  @State private var loaded = false
   @State private var newName = ""
   @State private var query = ""
   private var base: String { "/accounts/\(accountID)" }
@@ -55,6 +56,7 @@ struct TunnelBrowser: View {
   }
   var body: some View {
     List {
+      ReadOnlyNotice(api: api)
       if let error { Text(error).foregroundStyle(.orange) }
       Section {
         NavigationLink(t("私网路由", "Private routes")) {
@@ -81,19 +83,19 @@ struct TunnelBrowser: View {
             }
           }
         }
-        if !busy && rows.isEmpty {
-          ContentUnavailableView(t("没有隧道", "No tunnels"), systemImage: "network")
+        if loaded && !busy && rows.isEmpty && error == nil {
+          EmptyResource(title: t("没有隧道", "No tunnels"), systemImage: "network") {
+            WriteButton(api: api, title: t("添加隧道…", "Add tunnel…"), resume: true) { adding = true }
+          }
         }
       }
     }.navigationTitle(t("Cloudflare Tunnel", "Cloudflare Tunnel"))
       .navigationSubtitle(t("连接、主机名与私网路由", "Connections, hostnames and routes")).searchable(text: $query)
       .refreshable { await load() }.task { await load() }
       .toolbar {
-        Button {
+        WriteButton(api: api, title: t("添加隧道…", "Add tunnel…"), resume: true) {
           adding = true
-        } label: {
-          Image(systemName: "plus")
-        }.disabled(!api.allowWrites)
+        }.disabled(busy)
       }
       .alert(t("新建远程管理隧道", "Create remotely managed tunnel"), isPresented: $adding) {
         TextField(t("名称", "Name"), text: $newName)
@@ -102,14 +104,18 @@ struct TunnelBrowser: View {
       }
   }
   private func load() async {
+    guard !busy else { return }
     busy = true
     defer { busy = false }
     do {
       rows = try await tnList(api, path: base + "/cfd_tunnel", query: ["is_deleted": "false"])
+      loaded = true
       error = nil
     } catch { self.error = error.localizedDescription }
   }
   private func create() async {
+    guard !busy else { return }
+    busy = true
     do {
       guard api.allowWrites, !newName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
         throw TNError(message: t("请输入名称", "Enter a name"))
@@ -118,8 +124,12 @@ struct TunnelBrowser: View {
         "POST", base + "/cfd_tunnel",
         body: TNJSON.data(["name": newName, "config_src": "cloudflare"]))
       newName = ""
+      busy = false
       await load()
-    } catch { self.error = error.localizedDescription }
+    } catch {
+      busy = false
+      self.error = error.localizedDescription
+    }
   }
 }
 func tnList(_ api: API, path: String, query: [String: String] = [:]) async throws -> [TNItem] {
@@ -163,17 +173,20 @@ struct TNDetail: View {
   }
   var body: some View {
     List {
+      ReadOnlyNotice(api: api)
       if let error { Text(error).foregroundStyle(.orange).textSelection(.enabled) }
       Section(t("隧道", "Tunnel")) {
         LabeledContent("ID", value: tunnel.id).font(.caption.monospaced()).textSelection(.enabled)
         LabeledContent(t("状态", "Status"), value: current["status"] as? String ?? "")
         TextField(t("名称", "Name"), text: $name)
-        Button(t("保存名称", "Save name")) { Task { await rename() } }.disabled(
-          busy || !api.allowWrites)
+        WriteButton(api: api, title: t("保存名称", "Save name"), icon: "checkmark") {
+          Task { await rename() }
+        }.disabled(busy || current.isEmpty)
       }
       Section(t("部署", "Deployment")) {
-        Button(t("显示部署 Token…", "Show deployment token…")) { Task { await deploymentToken() } }
-          .disabled(!api.allowWrites)
+        WriteButton(api: api, title: t("显示部署 Token…", "Show deployment token…"), icon: "key") {
+          Task { await deploymentToken() }
+        }.disabled(busy || current.isEmpty)
         Button(t("轮换部署 Token…", "Rotate deployment token…"), role: .destructive) { rotating = true }
           .disabled(!api.allowWrites)
         if current["config_src"] as? String == "cloudflare" {
@@ -394,6 +407,7 @@ struct TNConfiguration: View {
   }
   var body: some View {
     Form {
+      ReadOnlyNotice(api: api)
       Section {
         Text(
           t(
@@ -411,10 +425,10 @@ struct TNConfiguration: View {
           TextField(t("路径正则（选填）", "Path expression (optional)"), text: $mapping.path)
             .autocorrectionDisabled()
         }.onDelete { mappings.remove(atOffsets: $0) }
-        Button(t("添加主机名", "Add hostname")) {
+        WriteButton(api: api, title: t("添加主机名…", "Add hostname…"), resume: true) {
           mappings.append(
             TNIngressDraft(hostname: "", service: "http://localhost:8080", path: "", original: [:]))
-        }
+        }.disabled(original == nil || saving)
         TextField(t("兜底服务", "Catch-all service"), text: $fallback).textInputAutocapitalization(
           .never)
         Toggle(t("高级 JSON", "Advanced JSON"), isOn: $advanced)
@@ -427,8 +441,9 @@ struct TNConfiguration: View {
     }.navigationTitle(t("远程配置", "Remote configuration"))
       .task { await load() }
       .toolbar {
-        Button(t("保存", "Save")) { Task { await save() } }.disabled(
-          saving || original == nil || !api.allowWrites)
+        WriteButton(api: api, title: t("保存", "Save"), icon: "checkmark") {
+          Task { await save() }
+        }.disabled(saving || original == nil)
       }
   }
   private func load() async {
@@ -446,6 +461,7 @@ struct TNConfiguration: View {
           path: $0["path"] as? String ?? "", original: $0)
       }
       fallback = ingress.last?["service"] as? String ?? "http_status:404"
+      error = nil
     } catch { self.error = error.localizedDescription }
   }
   private func formConfig() -> [String: Any] {
@@ -498,6 +514,8 @@ struct TNCollection: View {
   @State private var rows: [TNItem] = []
   @State private var editor: TNItem?
   @State private var adding = false
+  @State private var loaded = false
+  @State private var busy = false
   @State private var deleting: TNItem?
   @State private var error: String?
   private func t(_ zh: String, _ en: String) -> String {
@@ -505,6 +523,7 @@ struct TNCollection: View {
   }
   var body: some View {
     List {
+      ReadOnlyNotice(api: api)
       if let error { Text(error).foregroundStyle(.orange) }
       ForEach(rows) { row in
         Button {
@@ -516,16 +535,26 @@ struct TNCollection: View {
           }
         }.swipeActions {
           Button(t("删除", "Delete"), role: .destructive) { deleting = row }.disabled(
-            !api.allowWrites)
+            !api.allowWrites || busy)
+        }.contextMenu {
+          Button(t("删除…", "Delete…"), systemImage: "trash", role: .destructive) {
+            deleting = row
+          }.disabled(!api.allowWrites || busy)
+        }
+      }
+      if busy { ProgressView() }
+      if loaded && !busy && rows.isEmpty && error == nil {
+        EmptyResource(
+          title: t("暂无资源", "No resources"), systemImage: "point.3.connected.trianglepath.dotted"
+        ) {
+          WriteButton(api: api, title: t("添加…", "Add…"), resume: true) { adding = true }
         }
       }
     }.navigationTitle(title).task { await load() }.refreshable { await load() }
       .toolbar {
-        Button {
+        WriteButton(api: api, title: t("添加…", "Add…"), resume: true) {
           adding = true
-        } label: {
-          Image(systemName: "plus")
-        }.disabled(!api.allowWrites)
+        }.disabled(busy)
       }
       .sheet(item: $editor) { row in
         NavigationStack {
@@ -547,8 +576,12 @@ struct TNCollection: View {
       }
   }
   private func load() async {
+    guard !busy else { return }
+    busy = true
+    defer { busy = false }
     do {
       rows = try await tnList(api, path: path, query: ["is_deleted": "false"])
+      loaded = true
       error = nil
     } catch { self.error = error.localizedDescription }
   }
@@ -602,6 +635,7 @@ struct TNObjectEditor: View {
   }
   var body: some View {
     Form {
+      ReadOnlyNotice(api: api)
       if kind == "network" {
         TextField(t("网络名称", "Network name"), text: $fieldName)
         Toggle(t("设为默认网络", "Set as default network"), isOn: $isDefault)
@@ -692,6 +726,7 @@ struct TNDNSBinding: View {
   }
   var body: some View {
     Form {
+      ReadOnlyNotice(api: api)
       Picker(t("DNS 区域", "DNS zone"), selection: $zoneID) {
         Text(t("选择区域", "Select zone")).tag("")
         ForEach(zones) { Text($0.name).tag($0.id) }
