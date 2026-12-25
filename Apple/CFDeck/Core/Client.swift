@@ -251,7 +251,7 @@ struct API: Sendable {
     req.httpBody = body
     if body != nil { req.setValue(contentType, forHTTPHeaderField: "Content-Type") }
     req.setValue("Bearer " + credential, forHTTPHeaderField: "Authorization")
-    req.setValue("CFDeck/0.0.1", forHTTPHeaderField: "User-Agent")
+    req.setValue("CFDeck/0.0.2", forHTTPHeaderField: "User-Agent")
     return req
   }
 
@@ -264,10 +264,11 @@ struct API: Sendable {
   }
 
   func send(_ req: URLRequest) async throws -> Data {
+    let analytics = connection == nil && req.url?.lastPathComponent == "graphql"
     #if SWIFT_PACKAGE
       if let testReply {
         let (data, status) = try await testReply(req)
-        return try validate(data, status: status)
+        return try validate(data, status: status, analytics: analytics)
       }
     #elseif DEBUG
       if ProcessInfo.processInfo.arguments.contains("-UITesting") {
@@ -278,10 +279,10 @@ struct API: Sendable {
     defer { session.finishTasksAndInvalidate() }
     let (data, response) = try await session.data(for: req, delegate: NoRedirect.shared)
     guard let http = response as? HTTPURLResponse else { throw DeckError.unexpected }
-    return try validate(data, status: http.statusCode)
+    return try validate(data, status: http.statusCode, analytics: analytics)
   }
 
-  func validate(_ data: Data, status: Int) throws -> Data {
+  func validate(_ data: Data, status: Int, analytics: Bool = false) throws -> Data {
     let object = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any]
     let errors = object?["errors"] as? [[String: Any]]
     if !(200...299).contains(status) || object?["success"] as? Bool == false
@@ -299,6 +300,18 @@ struct API: Sendable {
         detail = detail.replacingOccurrences(of: key, with: "•••")
       }
       detail = String(detail.prefix(200))
+      if analytics && (status == 200 || status == 403) {
+        if detail.localizedCaseInsensitiveContains("does not have access to the path") {
+          throw DeckError(
+            "当前账户无法访问此统计数据集，请检查套餐和数据访问范围",
+            "This dataset is unavailable. Check the account plan and dataset access.",
+            status: status)
+        }
+        if status == 200 {
+          throw DeckError(
+            "统计查询失败 · \(detail)", "Analytics query failed · \(detail)", status: status)
+        }
+      }
       switch status {
       case 401, 403:
         throw DeckError(

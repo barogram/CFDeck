@@ -1,6 +1,26 @@
 import XCTest
 
 final class AccountFlow: XCTestCase {
+  @MainActor func testEmptyUsageAndModelCatalog() throws {
+    continueAfterFailure = false
+    let app = XCUIApplication()
+    app.launchArguments = [
+      "-UITesting", "-EmptyWorkspace", "-SeedTestConnection", "-EmptyAIUsage", "-language",
+      "zh-Hans",
+    ]
+    app.launch()
+    XCTAssertTrue(app.staticTexts["example.org"].waitForExistence(timeout: 12))
+    app.swipeUp()
+    let empty = app.staticTexts["今日暂无 Workers AI 用量记录"]
+    XCTAssertTrue(empty.waitForExistence(timeout: 5))
+    app.buttons["Workers AI"].tap()
+    XCTAssertTrue(app.buttons["选择 WAV 文件…"].waitForExistence(timeout: 5))
+    XCTAssertTrue(empty.waitForExistence(timeout: 5))
+    XCTAssertFalse(app.buttons["重试"].exists)
+    app.swipeUp()
+    XCTAssertTrue(app.staticTexts["@cf/baai/bge-base-en-v1.5"].waitForExistence(timeout: 5))
+  }
+
   @MainActor func testConnectRestoreAndSearch() throws {
     continueAfterFailure = false
     let app = XCUIApplication()

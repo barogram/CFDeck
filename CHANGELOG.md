@@ -1,5 +1,15 @@
 # Changelog
 
+## v0.0.2
+
+- 修复概览和 Workers AI 将空统计误报为权限不足的问题。当天没有记录时显示“今日暂无 Workers AI 用量记录”，有数据时显示消耗和剩余免费额度。AI Gateway 和 R2 也会区分没有记录与查询失败。
+- 修复打开模型目录或清空搜索时出现的 `7001` 错误。翻页沿用上次提交的关键词，目录加载失败可单独重试。
+- 无需重新配置 Token。iPhone 和 iPad 需要系统 26 或更高版本，未签名 IPA 需自行签名后安装。Mac 可通过 Xcode 运行。
+
+Empty Workers AI, AI Gateway and R2 reports now show when no records are available. The model catalog opens and clears searches without error `7001`. You can retry a catalog request independently of inference.
+
+[Installation guide](https://github.com/barogram/CFDeck/blob/main/docs/getting-started.md) · Unsigned IPA for iOS and iPadOS 26 or later. Sign before installing on a device.
+
 ## v0.0.1
 
 CFDeck for iPhone and iPad, built with SwiftUI. The native edition starts a new version series. Older cross-platform releases retain their tags.

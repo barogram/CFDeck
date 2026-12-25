@@ -171,7 +171,7 @@ enum Tool: Hashable, Identifiable {
       case .tunnel: TunnelBrowser(api: api, accountID: account.accountID)
       case .redirects: BulkRedirects(api: api, accountID: account.accountID)
       case .access: AccessBrowser(api: api, accountID: account.accountID)
-      case .ai: WorkersAILab(api: api, accountID: account.accountID)
+      case .ai: WorkersAILab(api: api)
       default: EmptyView()
       }
     } else {

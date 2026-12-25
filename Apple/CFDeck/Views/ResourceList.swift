@@ -247,7 +247,7 @@ struct ResourceDetail: View {
           BucketPolicy(api: api, bucket: id, accountID: account.accountID)
         }
       }
-      UsageCard(api: api, accountID: account.accountID, metric: .bucket(id))
+      UsageCard(api: api, metric: .bucket(id))
     case .scripts, .workers:
       let script =
         api.root + "/workers/scripts/"
@@ -268,7 +268,7 @@ struct ResourceDetail: View {
         link(.routes)
         link(.aliases)
       }
-      UsageCard(api: api, accountID: account.accountID, metric: .gateway(id))
+      UsageCard(api: api, metric: .gateway(id))
     case .routes:
       Section {
         link(.routeVersions)

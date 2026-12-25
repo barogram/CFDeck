@@ -131,7 +131,7 @@ struct Overview: View {
         }
       }
       if let api = account.api(.inference) {
-        UsageCard(api: api, accountID: account.accountID, metric: .neurons).id(refreshed)
+        UsageCard(api: api, metric: .neurons).id(refreshed)
       }
       ForEach(
         items.values.filter { $0.issue != nil }.sorted { $0.tool.title(l) < $1.tool.title(l) }

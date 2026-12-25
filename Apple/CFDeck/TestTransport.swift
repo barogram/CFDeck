@@ -32,10 +32,15 @@
         for (key, value) in try JSON(data: data).fields { record[key] = value }
         response = record
       case ("POST", "/client/v4/graphql"):
+        let usage: JSON =
+          ProcessInfo.processInfo.arguments.contains("-EmptyAIUsage")
+          ? [] : [["sum": ["totalNeurons": .number(1560)]]]
         let analytics: JSON = [
-          "data": ["viewer": ["accounts": [["usage": [["sum": ["totalNeurons": .number(1560)]]]]]]]
+          "data": ["viewer": ["accounts": [["usage": usage]]]]
         ]
         return try JSONEncoder().encode(analytics)
+      case ("GET", _) where path.hasSuffix("/ai/models/search"):
+        response = [["name": "@cf/baai/bge-base-en-v1.5"]]
       case ("GET", _) where path.hasSuffix("/cfd_tunnel"):
         response = [["id": "edge", "name": "home", "status": "healthy"]]
       case ("GET", _) where path.hasSuffix("/r2/buckets"):
