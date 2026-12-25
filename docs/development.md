@@ -11,6 +11,7 @@ Open `CFDeck.xcodeproj` in Xcode with the iOS 26 SDK or newer. Choose CFDeck, se
 swift test -Xswiftc -warnings-as-errors
 xcodebuild -project CFDeck.xcodeproj -scheme CFDeck -destination 'platform=iOS Simulator,name=iPhone 17' -parallel-testing-enabled NO test
 scripts/package-apple.sh
+scripts/package-mac.sh
 ```
 
 Adjust the simulator name to one installed locally. For a scoped edit use the matching test filter. Never commit account settings, exported zone files, simulator data or diagnostic archives. See [release steps](releasing.md) and [security](../SECURITY.md).

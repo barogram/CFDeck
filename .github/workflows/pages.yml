@@ -40,9 +40,13 @@ jobs:
           version=$(awk '$1=="MARKETING_VERSION" {print $3}' Apple/CFDeck.xcconfig)
           grep -Fq "version: '$version'" site/site.js
           asset="CFDeck-$version-unsigned.ipa"
+          mac="CFDeck-$version-macOS-arm64.dmg"
           grep -Fq "$asset" site/index.html
+          grep -Fq "$mac" site/index.html
           # 首次推送时可能还没有可下载版本。Release 成功后再次触发。
-          if gh release view "v$version" --json assets,isDraft --jq 'select(.isDraft==false) | .assets[].name' | grep -Fx "$asset"; then
+          if files=$(gh release view "v$version" --json assets,isDraft --jq 'select(.isDraft==false) | .assets[].name') &&
+            grep -Fxq "$asset" <<< "$files" && grep -Fxq SHA256SUMS <<< "$files" &&
+            grep -Fxq "$mac" <<< "$files" && grep -Fxq "$mac.sha256" <<< "$files"; then
             echo "ready=true" >> "$GITHUB_OUTPUT"
           elif [[ "$GITHUB_EVENT_NAME" == push ]]; then
             echo "Waiting for Release"

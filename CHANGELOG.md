@@ -11,7 +11,9 @@ Enable **Show API token management** in Settings to manage Cloudflare account an
 
 [权限指南 / Permissions](https://github.com/barogram/CFDeck/blob/main/docs/token-permissions.md) · [安装说明 / Installation](https://github.com/barogram/CFDeck/blob/main/docs/getting-started.md)
 
-iOS / iPadOS 26+ 未签名 IPA，普通设备安装前需自行签名。Sign the unsigned IPA before installing on a device. Mac Catalyst runs from Xcode.
+- **Mac** · Apple 芯片，macOS 26+。下载 DMG，将 CFDeck 拖入「应用程序」。Mac 版采用临时签名，未经 Apple 公证。Open the DMG on Apple silicon and drag CFDeck into Applications. The Mac app is ad hoc signed and has not been notarized.
+- **iPhone / iPad** · iOS / iPadOS 26+。IPA 未签名，安装前需自行签名。Sign the unsigned IPA before installing on a device.
+- **SHA256** · Mac 使用 `.dmg.sha256`，iPhone 和 iPad 使用 `SHA256SUMS`。
 
 ## v0.0.2 and v0.0.3 (unpublished tags)
 

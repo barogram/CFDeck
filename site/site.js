@@ -4,7 +4,8 @@
 const CFDECK_SITE = Object.freeze({
   version: '0.0.4',
   repository: 'https://github.com/barogram/CFDeck',
-  assetName: 'CFDeck-0.0.4-unsigned.ipa',
+  get assetName() { return 'CFDeck-' + this.version + '-unsigned.ipa'; },
+  get macName() { return 'CFDeck-' + this.version + '-macOS-arm64.dmg'; },
   checksumName: 'SHA256SUMS',
   defaultLanguage: 'zh-CN',
 });
@@ -13,14 +14,14 @@ const english = {
   skip: 'Skip to content',
   navFeatures: 'Features',
   navDownload: 'Get CFDeck',
-  eyebrow: 'Built natively for iPhone and iPad',
+  eyebrow: 'Built natively for iPhone, iPad and Mac',
   headline1: 'Everyday Cloudflare',
   headline2: 'Handled, right here',
   lead: 'From DNS and Tunnel to R2, Workers and AI. Keep your everyday services in one native app. Check what is running and take care of the next task.',
   downloadIPA: 'Download IPA',
-  viewSource: 'View source',
-  requirement: 'iOS / iPadOS 26+',
-  signingShort: 'Unsigned IPA. Sign with your own certificate before installing.',
+  downloadMac: 'Mac DMG',
+  requirement: 'iOS / iPadOS 26+ · macOS 26+ (Apple Silicon)',
+  signingShort: 'Sign the IPA before installation. The Mac app is not notarized.',
   illustrationTag: 'Layout illustration',
   workspace: 'WORKSPACE',
   yourCloud: 'Your Cloudflare',
@@ -42,18 +43,19 @@ const english = {
   nativeEyebrow: 'At home on your Apple devices',
   nativeTitle: 'Light, clear, made for the device',
   nativeCopy:
-    'Built with Swift and SwiftUI. Native navigation, forms and system sharing bring familiar interactions to iPhone and iPad.',
+    'Built with Swift and SwiftUI. Native navigation, forms and system sharing bring familiar interactions to iPhone, iPad and Mac.',
   nativeItem1: 'Simplified Chinese by default, with an English option',
   nativeItem2: 'Credentials stay on the device, with account state preserved',
-  nativeItem3: 'Run the Mac Catalyst source target through Xcode',
+  nativeItem3: 'Drag the Apple silicon app into Applications',
   downloadEyebrow: 'Open source · In your hands',
   downloadTitle: 'Keep your services close',
   downloadCopy:
-    'Download the iPhone and iPad package or build from source. CFDeck is an independent open-source project, unaffiliated with Cloudflare.',
+    'Choose a download for iPhone, iPad or Mac. CFDeck is an independent open-source project, unaffiliated with Cloudflare.',
   releaseNotes: 'Release notes',
-  checksums: 'SHA256 checksums',
+  checksums: 'IPA checksum',
+  macChecksum: 'DMG checksum',
   installNote:
-    'Requires iOS / iPadOS 26 or later. The IPA is unsigned and must be signed before installation. It cannot be installed directly like an App Store app. Run Mac Catalyst from source in Xcode.',
+    'The IPA requires iOS or iPadOS 26 or later and your own signature. The Mac app requires macOS 26 or later on Apple silicon. It is ad hoc signed and has not been notarized by Apple.',
   starCopy: 'If CFDeck is useful to you, give it a Star on GitHub. Found a problem? Open an Issue.',
 };
 const accessible = {
@@ -78,8 +80,8 @@ function applyLanguage(language) {
     ? 'CFDeck · Everyday Cloudflare, together'
     : 'CFDeck · Cloudflare，随手管理';
   document.querySelector('meta[name="description"]').content = isEnglish
-    ? 'CFDeck is a native Apple app for everyday Cloudflare services. Manage networking, storage, compute and AI on iPhone and iPad.'
-    : 'CFDeck 是 Apple 原生的 Cloudflare 常用服务聚合应用，在 iPhone 与 iPad 上管理网络、存储、计算和 AI。';
+    ? 'CFDeck is a native Apple app for everyday Cloudflare services. Manage networking, storage, compute and AI on iPhone, iPad and Mac.'
+    : 'CFDeck 是 Apple 原生的 Cloudflare 常用服务聚合应用，在 iPhone、iPad 和 Mac 上管理网络、存储、计算和 AI。';
   for (const element of document.querySelectorAll('[data-i18n]')) {
     const key = element.dataset.i18n;
     element.textContent = isEnglish ? english[key] : chinese.get(key);
@@ -105,6 +107,8 @@ const destinations = {
   repository: CFDECK_SITE.repository,
   release,
   download: assetBase + CFDECK_SITE.assetName,
+  mac: assetBase + CFDECK_SITE.macName,
+  macChecksum: assetBase + CFDECK_SITE.macName + '.sha256',
   checksums: assetBase + CFDECK_SITE.checksumName,
   issues: CFDECK_SITE.repository + '/issues',
   license: CFDECK_SITE.repository + '/blob/main/LICENSE',

@@ -2,6 +2,7 @@
 
 ## 运行
 
+- **Mac** 需要 Apple 芯片和 macOS 26 或更高版本。从 [Releases](https://github.com/barogram/CFDeck/releases/latest) 下载以 `-macOS-arm64.dmg` 结尾的磁盘映像和同名 `.dmg.sha256` 文件，在下载目录执行 `shasum -a 256 -c CFDeck-*-macOS-arm64.dmg.sha256`。校验通过后打开 DMG，将 CFDeck 拖到「应用程序」。如需保留旧版，可先将旧版改名。此版本采用临时签名，未经 Apple 公证。首次打开若被拦截，请先核对来源和校验值，再参照 [Apple 安全打开应用指南](https://support.apple.com/zh-cn/102445) 操作。
 - **iPhone / iPad** 需要 iOS 或 iPadOS 26 及以上。到 [Releases](https://github.com/barogram/CFDeck/releases/latest) 下载 IPA 和同一版本的 SHA256SUMS，放在同一目录执行 `shasum -a 256 -c SHA256SUMS`。普通真机要求[有效代码签名](https://support.apple.com/guide/security/app-code-signing-process-sec7c917bf14/web)。未签名 IPA 不能直接点开安装。
 - **本机调试** 在 Xcode 中打开 `CFDeck.xcodeproj`，选择 CFDeck 和 iPhone 模拟器、iPad 模拟器或 My Mac (Mac Catalyst)，按 ⌘R。模拟器无需加入付费开发者计划。
 - **真机调试** 用 Xcode 打开工程，在 Signing & Capabilities 选择自己的开发团队和可用的 Bundle ID，按 Xcode 提示配对设备、启用开发者模式并运行。个人团队的签名有期限，过期后需重新构建。参见 [Apple 本机运行指南](https://developer.apple.com/documentation/xcode/running-your-app-in-simulator-or-on-a-device)。

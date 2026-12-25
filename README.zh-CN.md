@@ -10,7 +10,7 @@ CFDeck 把常用的 Cloudflare 服务放进一款 Apple 原生应用。可以跨
 
 ## 开始使用
 
-1. [下载未签名 IPA 和 SHA256SUMS](https://github.com/barogram/CFDeck/releases/latest)。普通 iPhone、iPad 安装前需要自行签名。模拟器和 Mac 可直接用 Xcode 打开 [CFDeck.xcodeproj](CFDeck.xcodeproj) 运行。
+1. 从 [GitHub Releases](https://github.com/barogram/CFDeck/releases/latest) 下载。Apple 芯片 Mac（macOS 26+）选择 DMG，打开后将 CFDeck 拖到「应用程序」。Mac 版采用临时签名，未经 Apple 公证。iPhone、iPad 选择未签名 IPA，安装前需自行签名。
 2. 填写账户 ID 和 API Token，或[导入配置文件](docs/getting-started.md)。默认简体中文，在连接页右上角或设置中可切换英文。
 3. 新 Token 默认只读。需要写入时，在账户设置中按 Token 开启「允许修改资源」。单独分配给某个服务的 Token 优先使用。
 

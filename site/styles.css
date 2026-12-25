@@ -157,8 +157,12 @@ h1 span {
   max-width: 475px;
   margin: 27px 0 29px;
 }
+.download-content .hero-actions {
+  justify-content: center;
+}
 .hero-actions {
   display: flex;
+  flex-wrap: wrap;
   gap: 12px;
 }
 .button {
@@ -629,6 +633,7 @@ h2 {
 }
 .download-links {
   display: flex;
+  flex-wrap: wrap;
   justify-content: center;
   gap: 25px;
   font-size: 12px;
@@ -806,7 +811,10 @@ html[lang='en'] .hero {
   .button {
     font-size: 13px;
     padding: 12px 18px;
-    gap: 20px;
+    gap: 10px;
+  }
+  .download-links {
+    gap: 12px;
   }
   .signing-note {
     font-size: 10px;

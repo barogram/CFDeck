@@ -10,7 +10,7 @@ CFDeck brings everyday Cloudflare operations to iPhone, iPad and Mac Catalyst. F
 
 ## Get started
 
-1. Open [Releases](https://github.com/barogram/CFDeck/releases/latest) for the unsigned iOS IPA and SHA256SUMS. Sign it before installing on a standard device. For the simulator or Mac, open [CFDeck.xcodeproj](CFDeck.xcodeproj) in Xcode, choose the CFDeck scheme and press Run.
+1. Open [Releases](https://github.com/barogram/CFDeck/releases/latest). On Apple silicon with macOS 26 or later, open the DMG and drag CFDeck into Applications. The Mac app is ad hoc signed and has not been notarized. For iPhone or iPad, download and sign the IPA before installing.
 2. Enter a Cloudflare account ID and API token, or [import a local configuration](docs/getting-started.md). The default language is Simplified Chinese. Select English from the globe menu.
 3. Start with read-only access. Enable changes only for the tokens that need them. Dedicated tokens override the account default for their selected services.
 
