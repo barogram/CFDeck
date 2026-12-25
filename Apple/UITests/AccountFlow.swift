@@ -1,6 +1,27 @@
 import XCTest
 
 final class AccountFlow: XCTestCase {
+  @MainActor func testUpdatePreferences() throws {
+    continueAfterFailure = false
+    let app = XCUIApplication()
+    app.launchArguments = ["-UITesting", "-EmptyWorkspace", "-SeedTestConnection", "-OverviewFixtures",
+                           "-language", "zh-Hans"]
+    app.launch()
+    let settings = app.buttons["设置"]
+    XCTAssertTrue(settings.waitForExistence(timeout: 12))
+    settings.tap()
+    let toggle = app.switches["autoUpdates"]
+    if !toggle.isHittable { app.swipeUp() }
+    XCTAssertTrue(toggle.waitForExistence(timeout: 4))
+    XCTAssertTrue(app.buttons["checkUpdates"].exists)
+    let previous = try XCTUnwrap(toggle.value as? String)
+    let knob = toggle.coordinate(withNormalizedOffset: CGVector(dx: 0.92, dy: 0.5))
+    knob.tap()
+    XCTAssertEqual(toggle.value as? String, previous == "1" ? "0" : "1")
+    knob.tap()
+    XCTAssertEqual(toggle.value as? String, previous)
+  }
+
   @MainActor func testManualSync() throws {
     continueAfterFailure = false
     let app = XCUIApplication()

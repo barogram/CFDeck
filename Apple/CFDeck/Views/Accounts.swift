@@ -15,7 +15,11 @@ extension Locale {
   var loadError: String?
   var loaded = false
   var active: Account? { workspace.active }
-  private var testing: Bool {
+  let updates = UpdateManager()
+  var updateProxy: String {
+    workspace.appProxy?.enabled == true ? workspace.appProxy?.address ?? "" : ""
+  }
+  var testing: Bool {
     #if DEBUG
       return ProcessInfo.processInfo.arguments.contains("-UITesting")
     #else
@@ -106,6 +110,7 @@ struct Welcome: View {
   @State private var proxyEditor = false
   @State private var syncing = false
   @State private var importing = false
+  @State private var updating = false
   @FocusState private var focus: Int?
   var body: some View {
     NavigationStack {
@@ -151,6 +156,7 @@ struct Welcome: View {
             Menu(l.t("更多选项…", "More options…")) {
               Button(l.t("配置同步…", "Sync settings…")) { syncing = true }
               Button(l.t("应用代理…", "App proxy…")) { proxyEditor = true }
+              Button(l.t("软件更新…", "Software Update…")) { updating = true }
               Button(l.t("手动配置…", "Configure manually…")) { more = true }
               Button(l.t("导入配置…", "Import configuration…")) { importing = true }
             }.accessibilityIdentifier("moreOptions")
@@ -177,6 +183,12 @@ struct Welcome: View {
       }
       .sheet(isPresented: $syncing) { SyncSettings(profile: session.workspace.syncProfile) }
       .sheet(isPresented: $proxyEditor) { ProxyEditor(value: session.workspace.appProxy) }
+      .sheet(isPresented: $updating) {
+        NavigationStack {
+          Form { UpdateSettings() }
+            .toolbar { Button(l.t("完成", "Done")) { updating = false } }
+        }
+      }
       .sheet(isPresented: $more) {
         AccountEditor(
           account: Account(
@@ -302,11 +314,8 @@ struct Settings: View {
           l.t("权限指南", "Token permissions"),
           destination: URL(
             string: "https://github.com/barogram/CFDeck/blob/main/docs/token-permissions.md")!)
-        LabeledContent(
-          l.t("版本", "Version"),
-          value: Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String
-            ?? "—")
       }
+      UpdateSettings()
     }
     .navigationTitle(l.t("设置", "Settings"))
     .fileImporter(isPresented: $importing, allowedContentTypes: [.json]) { result in

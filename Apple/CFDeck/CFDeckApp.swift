@@ -12,12 +12,24 @@ struct CFDeckApp: App {
         .environment(session)
         .environment(\.locale, Locale(identifier: language))
         .tint(.orange)
-        .task { if !session.loaded { session.restore() } }
+        .task {
+          guard !session.loaded else { return }
+          #if targetEnvironment(macCatalyst)
+            if !session.testing { await session.updates.install(atLaunch: true) }
+          #endif
+          session.restore()
+          if session.loaded && !session.testing && session.updates.error == nil {
+            await session.updates.check(proxy: session.updateProxy, automatic: true)
+          }
+        }
         .overlay {
           if phase == .background { Color(uiColor: .systemBackground).ignoresSafeArea() }
         }
     }
     .onChange(of: phase) {
+      if phase == .active && session.loaded && !session.testing {
+        Task { await session.updates.check(proxy: session.updateProxy, automatic: true) }
+      }
       if phase == .background { Task { await RequestSessions.shared.clear() } }
     }
     .commands {
