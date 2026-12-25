@@ -1,5 +1,19 @@
 # Changelog
 
+## v0.0.10
+
+- 修复邮件路由将普通转发规则误判为复杂规则、无法保存的问题。规则名称可以留空。
+- 编辑后直接点「保存」，核对收件别名、处理方式和启用状态，再点「确认保存」。保存前检查远端变更，提交后重新读取规则核对结果。
+
+- Fixed a bug that blocked edits to standard Email Routing rules. Unnamed rules can keep their names blank.
+- Tap Save to review the alias, action and status. CFDeck checks for conflicting edits before saving and reads the rule back afterward.
+
+[权限指南 / Permissions](https://github.com/barogram/CFDeck/blob/main/docs/token-permissions.md) · [安装说明 / Installation](https://github.com/barogram/CFDeck/blob/main/docs/getting-started.md)
+
+- **Mac** · Apple 芯片，macOS 26+。下载 DMG，将 CFDeck 拖入「应用程序」。Mac 版采用临时签名，未经 Apple 公证。Open the DMG on Apple silicon and drag CFDeck into Applications. The Mac app is ad hoc signed and has not been notarized.
+- **iPhone / iPad** · iOS / iPadOS 26+。IPA 未签名，安装前需自行签名。Sign the unsigned IPA before installing on a device.
+- **SHA256** · Mac 使用 `.dmg.sha256`，iPhone 和 iPad 使用 `SHA256SUMS`。
+
 ## v0.0.9
 
 - R2 的 CORS 和生命周期页面可以直接添加第一条规则。保存前核对影响范围，若桶策略已变化，会提示刷新。
