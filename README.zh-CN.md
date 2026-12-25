@@ -12,12 +12,12 @@ CFDeck 把常用的 Cloudflare 服务放进一款 Apple 原生应用。可以跨
 
 1. 从 [GitHub Releases](https://github.com/barogram/CFDeck/releases/latest) 下载。Apple 芯片 Mac（macOS 26+）选择 DMG，打开后将 CFDeck 拖到「应用程序」。Mac 版采用临时签名，未经 Apple 公证。iPhone、iPad 选择未签名 IPA，安装前需自行签名。
 2. 填写账户 ID 和 API Token，或[导入配置文件](docs/getting-started.md)。默认简体中文，在连接页右上角或设置中可切换英文。
-3. 新 Token 默认只读。需要写入时，在账户设置中按 Token 开启「允许修改资源」。单独分配给某个服务的 Token 优先使用。
+3. 新 Token 默认在本机只读。点「＋」或「本机只读」可查看当前凭证和适用服务，按需开启「允许修改资源」。Cloudflare 仍按 Token 的实际权限处理请求。
 
 | 功能 | 常用操作 |
 | --- | --- |
 | 概览 | 查看域名流量趋势、到期提醒、隧道状态、Workers 错误和 Pages 部署失败 |
-| 站点 | 跨域名搜索 DNS，按代理状态筛选、检查公共解析、编辑记录，导入导出 BIND，查看证书、域名续费和重定向 |
+| 站点 | 跨域名搜索 DNS，按代理状态筛选、检查公共解析、编辑记录，导入导出 BIND，用 CSR 申请源站证书，管理自动续费和重定向 |
 | 网络 | 管理 Tunnel、主机名、私网路由、虚拟网络、自托管 Access 应用和策略 |
 | 存储 | 管理 R2 桶、自定义域名、生命周期与 CORS。通过单独的 S3 凭证上传、下载、复制和删除对象 |
 | 邮件 | 管理转发规则、Catch-all、目的地址与收信 DNS。可单独接入 Resend |

@@ -1,14 +1,14 @@
 'use strict';
 
 const CFDECK_SITE = Object.freeze({
-  version: '0.0.8',
+  version: '0.0.9',
   repository: 'https://github.com/barogram/CFDeck',
   defaultLanguage: 'zh-CN',
 });
 
 const english = {
   skip: 'Skip to content', try: 'Try online', features: 'Features', privacy: 'Privacy', download: 'Download',
-  news: 'Automatic updates on Mac', hero: 'One window for',
+  news: 'R2 rules and Origin CA requests', hero: 'One window for',
   lead: 'Check traffic, edit DNS and manage deployments on Mac, iPhone and iPad. Free and open source.',
   get: 'Get CFDeck', zoomMac: 'Enlarge the Mac screenshot', zoomPhone: 'Enlarge the iPhone screenshot',
   mac: 'Overview on Mac', phone: 'Overview on iPhone', close: 'Close',
@@ -26,7 +26,7 @@ const english = {
   mail: 'Generate an alias for a new signup and manage its forwarding rule.',
   ai: 'Check daily usage, generate embeddings or transcribe an audio file.',
   localTitle: 'Your accounts stay on your device',
-  localCopy: 'CFDeck talks directly to Cloudflare. Access starts read-only. You can allow changes for individual tokens. No telemetry or resident background process.',
+  localCopy: 'CFDeck talks directly to Cloudflare. Access starts read-only. Select + to review the active token and allow changes locally. No telemetry or resident background process.',
   sync: 'Settings are encrypted locally. Sync manually via iCloud Drive or WebDAV if you choose. Automatic update checks are off by default.',
   security: 'Security', permissions: 'Token permissions', notes: 'Release notes',
   dmg: 'Download DMG', ipa: 'Download IPA',

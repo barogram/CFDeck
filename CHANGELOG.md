@@ -1,5 +1,23 @@
 # Changelog
 
+## v0.0.9
+
+- R2 的 CORS 和生命周期页面可以直接添加第一条规则。保存前核对影响范围，若桶策略已变化，会提示刷新。
+- DNS、Tunnel、Access、邮件路由、Workers 定时触发器、Pages 变量等页面保留新增入口。本机只读时，可以就地查看当前凭证、开启写入，再继续填写。云端权限不变。
+- 在「站点 → SSL/TLS」用已有 CSR 申请源站证书。私钥留在服务器上。
+- DNS 搜索在「全部域名」下点加号即可选择目标域名。批量操作和导入导出移至「更多操作」。
+
+- Add the first CORS or lifecycle rule from an empty R2 bucket policy. Review the scope before saving. CFDeck checks for changes and reads back the saved policy.
+- Create actions stay visible in DNS, Tunnel, Access, Email Routing, Worker Cron triggers, Pages variables and more. Review the active credential and enable local writes without leaving the page. Cloudflare permissions stay unchanged.
+- Request an Origin CA certificate from a CSR in Sites → SSL/TLS. Keep the private key on your server.
+- In DNS search, tap + under All domains to choose a target domain. Batch actions and import/export are under More actions.
+
+[权限指南 / Permissions](https://github.com/barogram/CFDeck/blob/main/docs/token-permissions.md) · [安装说明 / Installation](https://github.com/barogram/CFDeck/blob/main/docs/getting-started.md)
+
+- **Mac** · Apple 芯片，macOS 26+。下载 DMG，将 CFDeck 拖入「应用程序」。Mac 版采用临时签名，未经 Apple 公证。Open the DMG on Apple silicon and drag CFDeck into Applications. The Mac app is ad hoc signed and has not been notarized.
+- **iPhone / iPad** · iOS / iPadOS 26+。IPA 未签名，安装前需自行签名。Sign the unsigned IPA before installing on a device.
+- **SHA256** · Mac 使用 `.dmg.sha256`，iPhone 和 iPad 使用 `SHA256SUMS`。
+
 ## v0.0.8
 
 设置新增「软件更新」，也可以在连接账户前从「更多选项」进入。自动检查默认关闭，开启后在使用时每 24 小时检查一次 GitHub 正式版。Mac 自动下载、核验发布签名和安装包，下次启动时备份并替换旧版，也可以立即重启安装。iPhone 和 iPad 可下载并保存 IPA，安装仍需自行签名。

@@ -6,7 +6,7 @@ Use [Cloudflare API tokens](https://developers.cloudflare.com/fundamentals/api/g
 | --- | --- |
 | Overview | Zone Analytics Read for HTTP traffic on each selected domain. Account Analytics Read for Workers metrics. Resource summaries use the corresponding product's read permission |
 | Site discovery and DNS | Zone Read, DNS Read. Add DNS Edit to change records. Site creation, pause and removal need Zone Edit |
-| Certificates and SSL | Zone Settings and SSL and Certificates access. Origin CA endpoints may have separate restrictions |
+| Certificates and SSL | Zone Settings and SSL and Certificates access. [Origin CA requests](https://developers.cloudflare.com/api/ssl/origin-ca-certificates/methods/create/) also require Zone Read in CFDeck to verify the selected account and domain |
 | Registrar and redirects | Registrar access for registrations. List and Redirect Rules access for account lists and the redirect ruleset |
 | Tunnel | Cloudflare Tunnel read or write, plus private network route and virtual network access as needed. Removal checks Zone, DNS and Access reads. Creating a hostname requires DNS Edit |
 | Access | Access Applications and Policies for the selected account |
@@ -14,6 +14,8 @@ Use [Cloudflare API tokens](https://developers.cloudflare.com/fundamentals/api/g
 | Email Routing | Email Routing Rules and Email Routing Addresses. Zone read for ownership checks and DNS access to inspect and change mail delivery |
 | Workers and Pages | Workers Scripts, Workers Routes for zone routes, Workers R2 Storage only if needed, and Cloudflare Pages for projects |
 | AI | AI Gateway, Workers AI and Account Analytics for usage. Inference and some configuration changes can incur provider charges |
+
+Select **+** or **Read-only on this device** to review the credential and the services that share it. **Allow resource changes** enables local writes for all services using this credential. Turn it off in **Settings → account → credential**. R2 bucket rules use a Cloudflare API token. File uploads use the separate R2 S3 connection.
 
 A default token can cover several services. Add a dedicated token to override the default for selected products. A permission error never retries a write with another token. The local write switch restricts the app and cannot give a token additional Cloudflare permissions. Verification checks token status, not every product permission.
 
