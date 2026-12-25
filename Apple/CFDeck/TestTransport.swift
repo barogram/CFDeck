@@ -68,7 +68,7 @@
             15, 22, 39, 18, 6, 4, 2, 3, 12, 37, 65, 58, 79, 96, 62, 57, 71, 54, 59, 84, 64, 37, 25,
             21,
           ]
-          if query["variables"]["zone"] == "site" {
+          if query["variables"]["zones"].items.contains("site") {
             for (i, n) in traffic.enumerated() {
               let stamp = iso.string(from: start.addingTimeInterval(Double(i) * 3600))
               rows.append([
@@ -80,7 +80,10 @@
               ])
             }
           }
-          let data: JSON = ["data": ["viewer": ["zones": [["traffic": .array(rows)]]]]]
+          let zones = query["variables"]["zones"].items.map { id -> JSON in
+            ["zoneTag": id, "traffic": id == "docs" ? [] : .array(rows)]
+          }
+          let data: JSON = ["data": ["viewer": ["zones": .array(zones)]]]
           return try JSONEncoder().encode(data)
         }
         if query["query"].string.contains("workersInvocationsAdaptive") {

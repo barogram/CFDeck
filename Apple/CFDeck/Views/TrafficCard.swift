@@ -37,53 +37,48 @@ struct TrafficCard: View {
   let refreshed: Date
   @Environment(\.locale) private var l
   @Environment(\.dynamicTypeSize) private var type
-  @SceneStorage("overview.site") private var chosenID = ""
+  @State private var chosenID = ""
   @State private var metric = TrafficMetric.requests
   @State private var selected: Double?
-  @State private var data: TrafficDay?
+  @State private var report: TrafficReport?
   @State private var failure: String?
   @State private var retry = 0
   @State private var loaded: Request?
   private struct Request: Equatable {
-    let id: String
+    let ids: [String]
     let refreshed: Date
     let retry: Int
   }
-  private var site: JSON {
-    sites.first { $0["id"].string == chosenID } ?? sites.first(where: \.siteIsActive)
-      ?? sites.first ?? .null
-  }
   private var request: Request {
-    Request(id: site["id"].string, refreshed: refreshed, retry: retry)
+    Request(ids: sites.map { $0["id"].string }, refreshed: refreshed, retry: retry)
   }
   private var index: Int? { selected.map { min(23, max(0, Int($0.rounded()))) } }
 
   var body: some View {
     let current = request
+    let all = l.t("全部域名", "All domains")
+    let site = sites.first { $0["id"].string == chosenID }
+    let title = site?["name"].string ?? all
+    let data = site == nil ? report?.all : report?.domains[chosenID]
     VStack(alignment: .leading, spacing: 16) {
       HStack {
         Menu {
-          Picker(
-            l.t("域名", "Domain"),
-            selection: Binding(
-              get: { current.id }, set: { chosenID = $0 }
-            )
-          ) {
-            ForEach(sites, id: \.self) { row in
-              Text(row["name"].string).tag(row["id"].string)
-            }
+          domainButton(all, id: "")
+          ForEach(sites, id: \.["id"].string) { row in
+            domainButton(row["name"].string, id: row["id"].string)
           }
         } label: {
           HStack(spacing: 7) {
             Image(systemName: "globe").foregroundStyle(.blue)
-            Text(site["name"].string).font(.headline).lineLimit(1).truncationMode(.middle)
+            Text(title).font(.headline).lineLimit(1).truncationMode(.middle)
             Image(systemName: "chevron.down").font(.caption2.bold()).foregroundStyle(.secondary)
           }
           .frame(minHeight: 32).contentShape(.rect)
         }
-        .buttonStyle(.plain).menuIndicator(.hidden).accessibilityIdentifier("trafficSite")
+        .buttonStyle(.plain).menuIndicator(.hidden).menuOrder(.fixed)
+        .accessibilityLabel(title).accessibilityIdentifier("trafficSite")
         Spacer(minLength: 6)
-        if let index, let data {
+        if loaded == current, let index, let data {
           Button {
             selected = nil
           } label: {
@@ -98,7 +93,7 @@ struct TrafficCard: View {
       }
       if loaded != current {
         ProgressView().frame(maxWidth: .infinity, minHeight: 168, maxHeight: .infinity)
-      } else if let failure {
+      } else if let failure = failure ?? (data == nil ? report?.failure : nil) {
         VStack(spacing: 12) {
           Text(failure).font(.footnote).foregroundStyle(.secondary)
           Button(l.t("重试", "Retry")) { retry += 1 }.buttonStyle(.bordered)
@@ -123,23 +118,51 @@ struct TrafficCard: View {
         .foregroundStyle(.secondary).font(.subheadline)
         .frame(maxWidth: .infinity, minHeight: 90, maxHeight: .infinity)
       }
+      if loaded == current, site == nil, let report, report.domains.count < sites.count {
+        HStack {
+          Text(
+            l.t(
+              "仅汇总了 \(report.domains.count)/\(sites.count) 个域名",
+              "Showing \(report.domains.count) of \(sites.count) domains")
+          )
+          .font(.caption).foregroundStyle(.secondary)
+          Spacer()
+          Button(l.t("重试", "Retry")) { retry += 1 }.font(.caption)
+        }
+      }
     }
     .dashboardPanel()
     .task(id: current) {
       guard loaded != current else { return }
       selected = nil
+      if !current.ids.contains(chosenID) { chosenID = "" }
       do {
-        let result = try await TrafficDay.read(api: api, zoneID: current.id, at: current.refreshed)
+        let result = try await TrafficReport.read(
+          api: api, zoneIDs: current.ids, at: current.refreshed)
         guard !Task.isCancelled, request == current else { return }
-        data = result
+        report = result
         failure = nil
       } catch {
         guard !Task.isCancelled, request == current else { return }
-        data = nil
+        report = nil
         failure = error.localizedDescription
       }
       loaded = current
     }
+  }
+
+  private func domainButton(_ name: String, id: String) -> some View {
+    Button {
+      selected = nil
+      chosenID = id
+    } label: {
+      if chosenID == id {
+        Label(name, systemImage: "checkmark")
+      } else {
+        Text(name)
+      }
+    }
+    .accessibilityAddTraits(chosenID == id ? .isSelected : [])
   }
 
   private func metricButton(_ field: TrafficMetric, hour: TrafficDay.Hour?) -> some View {

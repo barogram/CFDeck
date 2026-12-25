@@ -12,26 +12,9 @@ struct TrafficDay: Sendable {
   let hours: [Hour]
   let total: Hour
 
-  static func read(api: API, zoneID: String, at date: Date = Date()) async throws -> Self {
-    // 最近 24 个完整小时，避免把尚未结束的小时画成流量骤降。
-    let end = Date(timeIntervalSince1970: floor(date.timeIntervalSince1970 / 3600) * 3600)
-    let start = end.addingTimeInterval(-86400)
-    let iso = ISO8601DateFormatter()
-    let zone = try await api.analytics(
-      """
-      query Traffic($zone: string!, $from: Time!, $to: Time!) {
-        viewer { zones(filter: { zoneTag: $zone }) {
-          traffic: httpRequestsAdaptiveGroups(limit: 24, orderBy: [datetimeHour_ASC],
-            filter: { datetime_geq: $from, datetime_lt: $to, requestSource: "eyeball" }) {
-            count sum { edgeResponseBytes visits } dimensions { datetimeHour }
-          }
-        } }
-      }
-      """,
-      variables: [
-        "zone": .string(zoneID), "from": .string(iso.string(from: start)),
-        "to": .string(iso.string(from: end)),
-      ], scope: .zones)
+  fileprivate static func decode(_ zone: JSON, start: Date, iso: ISO8601DateFormatter) throws
+    -> Self
+  {
     guard case .array(let rows) = zone["traffic"] else { throw DeckError.unexpected }
     var hours = [Hour]()
     var seen = Set<Int>()
@@ -52,17 +35,95 @@ struct TrafficDay: Sendable {
           bytes: try count(row["sum"]["edgeResponseBytes"]), visits: try count(row["sum"]["visits"])
         ))
     }
-    func sum(_ field: KeyPath<Hour, Int64>) throws -> Int64 {
-      try hours.reduce(0) { subtotal, hour in
-        let (value, overflow) = subtotal.addingReportingOverflow(hour[keyPath: field])
-        guard !overflow else { throw DeckError.unexpected }
-        return value
+    return try Self(start: start, hours: hours)
+  }
+
+  fileprivate init(start: Date, hours: [Hour]) throws {
+    self.start = start
+    self.hours = hours.sorted { $0.id < $1.id }
+    total = try hours.reduce(Hour(id: -1, requests: 0, bytes: 0, visits: 0)) { try $0.adding($1) }
+  }
+}
+
+extension TrafficDay.Hour {
+  fileprivate func adding(_ other: Self) throws -> Self {
+    func sum(_ lhs: Int64, _ rhs: Int64) throws -> Int64 {
+      let (value, overflow) = lhs.addingReportingOverflow(rhs)
+      guard !overflow else { throw DeckError.unexpected }
+      return value
+    }
+    return try Self(
+      id: id, requests: sum(requests, other.requests),
+      bytes: sum(bytes, other.bytes), visits: sum(visits, other.visits))
+  }
+}
+
+struct TrafficReport: Sendable {
+  let all: TrafficDay
+  let domains: [String: TrafficDay]
+  let failure: String?
+
+  static func read(api: API, zoneIDs: [String], at date: Date) async throws -> Self {
+    guard !zoneIDs.isEmpty, !zoneIDs.contains(""), Set(zoneIDs).count == zoneIDs.count else {
+      throw DeckError.unexpected
+    }
+    // 统一使用 24 个完整小时。每批最多 10 个域名，返回顺序不一定与请求相同。
+    let end = Date(timeIntervalSince1970: floor(date.timeIntervalSince1970 / 3600) * 3600)
+    let start = end.addingTimeInterval(-86400)
+    let iso = ISO8601DateFormatter()
+    let limit = 10
+    var days = [String: TrafficDay]()
+    var failure: Error?
+    for offset in stride(from: 0, to: zoneIDs.count, by: limit) {
+      try Task.checkCancellation()
+      let batch = zoneIDs.dropFirst(offset).prefix(limit)
+      do {
+        let viewer = try await api.analyticsViewer(
+          """
+          query Traffic($zones: [string!]!, $from: Time!, $to: Time!) {
+            viewer { zones(filter: { zoneTag_in: $zones }) {
+              zoneTag
+              traffic: httpRequestsAdaptiveGroups(limit: 24, orderBy: [datetimeHour_ASC],
+                filter: { datetime_geq: $from, datetime_lt: $to, requestSource: "eyeball" }) {
+                count sum { edgeResponseBytes visits } dimensions { datetimeHour }
+              }
+            } }
+          }
+          """,
+          variables: [
+            "zones": .array(batch.map(JSON.string)), "from": .string(iso.string(from: start)),
+            "to": .string(iso.string(from: end)),
+          ])
+        guard case .array(let zones) = viewer["zones"] else { throw DeckError.unexpected }
+        let returned = Set(zones.map { $0["zoneTag"].string })
+        guard returned.count == zones.count, returned.isSubset(of: batch) else {
+          throw DeckError.unexpected
+        }
+        for zone in zones {
+          do {
+            days[zone["zoneTag"].string] = try TrafficDay.decode(zone, start: start, iso: iso)
+          } catch {
+            failure = failure ?? error
+          }
+        }
+        if returned.count != batch.count { throw DeckError.unexpected }
+      } catch {
+        try Task.checkCancellation()
+        failure = failure ?? error
+        if let status = (error as? DeckError)?.status, status == 429 || status == 401 { break }
       }
     }
-    return Self(
-      start: start, hours: hours.sorted { $0.id < $1.id },
-      total: try Hour(id: -1, requests: sum(\.requests), bytes: sum(\.bytes), visits: sum(\.visits))
-    )
+    try Task.checkCancellation()
+    guard !days.isEmpty else { throw failure ?? DeckError.unexpected }
+    // 保留空缺时段。先合并相同小时，再计算全日合计。
+    var byHour = [Int: TrafficDay.Hour]()
+    for day in days.values {
+      for hour in day.hours {
+        byHour[hour.id] = try byHour[hour.id]?.adding(hour) ?? hour
+      }
+    }
+    let all = try TrafficDay(start: start, hours: Array(byHour.values))
+    return Self(all: all, domains: days, failure: failure?.localizedDescription)
   }
 }
 

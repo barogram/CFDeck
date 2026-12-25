@@ -112,13 +112,16 @@ extension API {
     return result
   }
 
-  enum AnalyticsScope: String { case accounts, zones }
-
-  func analytics(_ query: String, variables: JSON, scope: AnalyticsScope = .accounts) async throws -> JSON {
+  func analyticsViewer(_ query: String, variables: JSON) async throws -> JSON {
     let body: JSON = ["query": .string(query), "variables": variables]
     let req = try build("POST", "/graphql", body: JSONEncoder().encode(body), analytics: true)
     let response = try JSON(data: await send(req))
-    let values = response["data"]["viewer"][scope.rawValue].items
+    return response["data"]["viewer"]
+  }
+
+  func analytics(_ query: String, variables: JSON) async throws -> JSON {
+    let viewer = try await analyticsViewer(query, variables: variables)
+    let values = viewer["accounts"].items
     guard values.count == 1 else { throw DeckError.unexpected }
     return values[0]
   }

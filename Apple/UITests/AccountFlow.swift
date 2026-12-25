@@ -150,15 +150,24 @@ final class AccountFlow: XCTestCase {
     app.launch()
     let metric = app.buttons["trafficMetric1"]
     XCTAssertTrue(metric.waitForExistence(timeout: 12))
+    let menu = app.buttons["trafficSite"]
+    XCTAssertEqual(menu.label, "全部域名")
     let shot = XCTAttachment(screenshot: app.screenshot())
     shot.name = "Overview"
     shot.lifetime = .keepAlways
     add(shot)
     metric.tap()
     XCTAssertTrue(metric.isSelected)
-    app.buttons["trafficSite"].tap()
+    menu.tap()
+    XCTAssertTrue(app.buttons["全部域名"].waitForExistence(timeout: 4))
     app.buttons["example.net"].tap()
     XCTAssertTrue(app.staticTexts["这段时间没有 HTTP 流量记录"].waitForExistence(timeout: 5))
+    XCTAssertEqual(menu.label, "example.net")
+    menu.tap()
+    app.buttons["全部域名"].tap()
+    XCTAssertTrue(metric.waitForExistence(timeout: 4))
+    XCTAssertEqual(menu.label, "全部域名")
+    XCTAssertTrue(metric.isSelected)
     app.swipeUp()
     let check = app.buttons["lookup-site"]
     XCTAssertTrue(check.waitForExistence(timeout: 5))
