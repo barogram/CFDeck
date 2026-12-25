@@ -2,7 +2,7 @@
 
 // Release metadata and destinations are maintained here.
 const CFDECK_SITE = Object.freeze({
-  version: '0.0.5',
+  version: '0.0.6',
   repository: 'https://github.com/barogram/CFDeck',
   get assetName() { return 'CFDeck-' + this.version + '-unsigned.ipa'; },
   get macName() { return 'CFDeck-' + this.version + '-macOS-arm64.dmg'; },
@@ -31,7 +31,7 @@ const english = {
   featuresEyebrow: 'Overview · Last 24 complete hours',
   featuresTitle: 'See what needs attention',
   featuresIntro:
-    'Chart requests, data transfer and visits by domain. See upcoming renewals, offline tunnels, Worker errors and failed Pages deployments together.',
+    'See traffic for all domains by default, or choose a single domain. See upcoming renewals, offline tunnels, Worker errors and failed Pages deployments together.',
   networkTitle: 'Domains & networking',
   networkCopy:
     'Search records across domains, filter by type or proxy status and check public DNS answers. Manage Tunnels, hostnames and Access.',
