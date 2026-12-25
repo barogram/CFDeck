@@ -1,11 +1,11 @@
 # Changelog
 
-## v0.0.3
+## v0.0.4
 
 - 在「设置」开启「显示 API 令牌管理」，可分别管理 Cloudflare 账户令牌与用户令牌。支持按站点、账户、用户选择权限，核对允许和拒绝规则，设置有效期、来源 IP，停用、启用、轮换或删除令牌。
 - Workers 新增定时触发器、workers.dev 与预览地址开关、日志与标签配置、双版本分流。
 - Pages 新增生产与预览变量、密钥、构建设置、Git 分支部署、缓存清理、部署日志与 Functions 兼容性设置。
-- 包含 v0.0.2 的修复。空统计不再误报权限不足，打开模型目录不再发送空搜索参数。
+- 空统计不再误报权限不足，打开模型目录不再发送空搜索参数。
 
 Enable **Show API token management** in Settings to manage Cloudflare account and user tokens. Review permissions, scope, lifetime and IP restrictions before submitting. This release also adds Workers scheduling and traffic splits, Pages environment and build controls, and fixes empty analytics and catalog searches.
 
@@ -13,7 +13,9 @@ Enable **Show API token management** in Settings to manage Cloudflare account an
 
 iOS / iPadOS 26+ 未签名 IPA，普通设备安装前需自行签名。Sign the unsigned IPA before installing on a device. Mac Catalyst runs from Xcode.
 
-## v0.0.2 (changes included in v0.0.3)
+## v0.0.2 and v0.0.3 (unpublished tags)
+
+The fixes and new features from both tags ship together in v0.0.4.
 
 - 修复概览和 Workers AI 将空统计误报为权限不足的问题。当天没有记录时显示“今日暂无 Workers AI 用量记录”，有数据时显示消耗和剩余免费额度。AI Gateway 和 R2 也会区分没有记录与查询失败。
 - 修复打开模型目录或清空搜索时出现的 `7001` 错误。翻页沿用上次提交的关键词，目录加载失败可单独重试。

@@ -124,6 +124,13 @@ private struct WorkerAccess: View {
   @State private var error: String?
   @State private var busy = false
   @State private var confirm = false
+  private var accessSummary: String {
+    let on = l.t("开启", "On")
+    let off = l.t("关闭", "Off")
+    let previewLabel = l.t("预览地址", "Preview URLs")
+    return "workers.dev · \(enabled ? on : off)\n\(previewLabel) · \(previews ? on : off)"
+  }
+
   var body: some View {
     Form {
       if let error { Section { Text(error).foregroundStyle(.red) } }
@@ -157,9 +164,7 @@ private struct WorkerAccess: View {
       ) {
         Button(l.t("保存", "Save")) { Task { await save() } }
       } message: {
-        Text(
-          "workers.dev · " + (enabled ? l.t("开启", "On") : l.t("关闭", "Off")) + "\n"
-            + l.t("预览地址", "Preview URLs") + " · " + (previews ? l.t("开启", "On") : l.t("关闭", "Off")))
+        Text(verbatim: accessSummary)
       }
   }
   @MainActor private func load() async {

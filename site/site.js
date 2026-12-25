@@ -2,9 +2,9 @@
 
 // Release metadata and destinations are maintained here.
 const CFDECK_SITE = Object.freeze({
-  version: '0.0.3',
+  version: '0.0.4',
   repository: 'https://github.com/barogram/CFDeck',
-  assetName: 'CFDeck-0.0.3-unsigned.ipa',
+  assetName: 'CFDeck-0.0.4-unsigned.ipa',
   checksumName: 'SHA256SUMS',
   defaultLanguage: 'zh-CN',
 });
