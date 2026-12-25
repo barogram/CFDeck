@@ -1,0 +1,500 @@
+import SwiftUI
+
+struct PagesManagement: View {
+  let api: API
+  let project: String
+  var deployment: JSON?
+  @Environment(\.locale) private var l
+  private var controls: PagesControls { PagesControls(api: api, project: project) }
+  var body: some View {
+    Section(l.t("项目管理", "Project management")) {
+      if let deployment {
+        NavigationLink(l.t("部署日志与阶段", "Deployment logs & stages")) {
+          PagesDeploymentLogs(controls: controls, deployment: deployment)
+        }
+      } else {
+        NavigationLink(l.t("环境变量与密钥", "Environment variables & secrets")) {
+          PagesVariables(controls: controls)
+        }
+        NavigationLink(l.t("Functions 与资源绑定", "Functions & resource bindings")) {
+          PagesFunctionsSettings(controls: controls)
+        }
+        NavigationLink(l.t("构建与部署设置", "Build & deployment settings")) {
+          PagesBuildSettings(controls: controls)
+        }
+      }
+    }
+  }
+}
+
+private struct PagesVariableItem: Identifiable {
+  let name: String
+  let value: JSON
+  let creating: Bool
+  var id: String { name }
+}
+
+private struct PagesVariables: View {
+  let controls: PagesControls
+  @Environment(\.locale) private var l
+  @State private var environment = PagesEnvironment.production
+  @State private var project: JSON?
+  @State private var error: String?
+  @State private var editor: PagesVariableItem?
+  @State private var busy = false
+  private var variables: [String: JSON] {
+    guard let project else { return [:] }
+    return (try? PagesControls.variables(project, environment: environment)) ?? [:]
+  }
+  var body: some View {
+    List {
+      Section {
+        Picker(l.t("部署环境", "Deployment environment"), selection: $environment) {
+          Text(l.t("生产", "Production")).tag(PagesEnvironment.production)
+          Text(l.t("预览", "Preview")).tag(PagesEnvironment.preview)
+        }.pickerStyle(.segmented)
+      }
+      if let error {
+        Section {
+          Text(error).foregroundStyle(.red)
+          Button(l.t("重试", "Retry")) { Task { await load() } }
+        }
+      }
+      if busy { ProgressView() }
+      if project != nil && error == nil {
+        Section {
+          ForEach(variables.keys.sorted(), id: \.self) { name in
+            let value = variables[name] ?? .null
+            Button {
+              editor = PagesVariableItem(name: name, value: value, creating: false)
+            } label: {
+              HStack {
+                VStack(alignment: .leading, spacing: 4) {
+                  Text(name).font(.body.monospaced()).foregroundStyle(.primary)
+                  Text(
+                    value["type"].string == "secret_text"
+                      ? l.t("密钥", "Secret") : l.t("文本变量", "Text variable")
+                  )
+                  .font(.caption).foregroundStyle(.secondary)
+                }
+                Spacer()
+                Image(systemName: "chevron.right").foregroundStyle(.tertiary)
+              }
+            }
+          }
+          if variables.isEmpty {
+            Text(l.t("未配置变量", "No variables configured")).foregroundStyle(.secondary)
+          }
+        }
+      }
+    }
+    .navigationTitle(l.t("环境变量与密钥", "Environment variables & secrets"))
+    .task { await load() }.refreshable { await load() }
+    .toolbar {
+      if controls.api.allowWrites {
+        Button(l.t("添加变量…", "Add variable…"), systemImage: "plus") {
+          editor = PagesVariableItem(name: "", value: .null, creating: true)
+        }.disabled(project == nil || busy || error != nil)
+      }
+    }
+    .sheet(item: $editor) { item in
+      if let project {
+        PagesVariableEditor(
+          controls: controls, environment: environment, expected: project, item: item
+        ) {
+          await load()
+        }
+      }
+    }
+  }
+  @MainActor private func load() async {
+    guard !busy else { return }
+    busy = true
+    defer { busy = false }
+    error = nil
+    do {
+      let value = try await controls.read()
+      _ = try PagesControls.variables(value, environment: .production)
+      _ = try PagesControls.variables(value, environment: .preview)
+      project = value
+    } catch {
+      self.error = error.localizedDescription
+      project = nil
+    }
+  }
+}
+
+private struct PagesVariableEditor: View {
+  let controls: PagesControls
+  let environment: PagesEnvironment
+  let expected: JSON
+  let item: PagesVariableItem
+  let changed: () async -> Void
+  @Environment(\.locale) private var l
+  @Environment(\.dismiss) private var dismiss
+  @State private var name: String
+  @State private var value: String
+  @State private var secret: Bool
+  @State private var busy = false
+  @State private var error: String?
+  @State private var confirmSave = false
+  @State private var confirmDelete = false
+  init(
+    controls: PagesControls, environment: PagesEnvironment, expected: JSON, item: PagesVariableItem,
+    changed: @escaping () async -> Void
+  ) {
+    self.controls = controls
+    self.environment = environment
+    self.expected = expected
+    self.item = item
+    self.changed = changed
+    _name = State(initialValue: item.name)
+    let secret = item.value["type"].string == "secret_text"
+    _secret = State(initialValue: secret)
+    _value = State(initialValue: secret ? "" : item.value["value"].string)
+  }
+  var body: some View {
+    NavigationStack {
+      Form {
+        Section(l.t("变量", "Variable")) {
+          TextField(l.t("名称", "Name"), text: $name).textInputAutocapitalization(.never)
+            .autocorrectionDisabled()
+            .disabled(!item.creating)
+          Toggle(l.t("作为密钥保存", "Store as secret"), isOn: $secret)
+            .disabled(item.value["type"].string == "secret_text")
+          if secret {
+            SecureField(l.t("新密钥值", "New secret value"), text: $value)
+          } else {
+            TextField(l.t("值", "Value"), text: $value, axis: .vertical).textInputAutocapitalization(
+              .never
+            ).autocorrectionDisabled()
+          }
+          LabeledContent(
+            l.t("环境", "Environment"),
+            value: environment == .production ? l.t("生产", "Production") : l.t("预览", "Preview"))
+        }
+        if let error { Section { Text(error).foregroundStyle(.red) } }
+        if controls.api.allowWrites {
+          Section {
+            Button(l.t("保存…", "Save…")) { confirmSave = true }.disabled(
+              name.trimmed.isEmpty || (secret && value.isEmpty))
+            if !item.creating {
+              Button(l.t("删除变量…", "Delete variable…"), role: .destructive) { confirmDelete = true }
+            }
+          }
+        }
+      }
+      .disabled(busy || !controls.api.allowWrites)
+      .navigationTitle(item.creating ? l.t("添加变量", "Add variable") : item.name)
+      .toolbar { Button(l.t("关闭", "Close")) { dismiss() }.disabled(busy) }
+      .confirmationDialog(
+        l.t("保存变量", "Save variable"), isPresented: $confirmSave, titleVisibility: .visible
+      ) {
+        Button(l.t("保存", "Save")) { Task { await apply(removing: false) } }
+      } message: {
+        Text(l.t("将在所选环境保存，后续部署生效", "Saved to the selected environment for subsequent deployments"))
+      }
+      .confirmationDialog(
+        l.t("删除变量", "Delete variable"), isPresented: $confirmDelete, titleVisibility: .visible
+      ) {
+        Button(l.t("删除", "Delete"), role: .destructive) { Task { await apply(removing: true) } }
+      } message: {
+        Text(item.name)
+      }
+    }
+  }
+  @MainActor private func apply(removing: Bool) async {
+    guard !busy else { return }
+    busy = true
+    defer { busy = false }
+    do {
+      _ = try await controls.saveVariable(
+        environment: environment, name: name.trimmed,
+        value: removing ? nil : value, secret: secret, expected: expected, creating: item.creating)
+      value = ""
+      await changed()
+      dismiss()
+    } catch { self.error = error.localizedDescription }
+  }
+}
+
+private struct PagesBuildSettings: View {
+  let controls: PagesControls
+  @Environment(\.locale) private var l
+  @State private var snapshot: JSON?
+  @State private var branch = ""
+  @State private var command = ""
+  @State private var output = ""
+  @State private var root = ""
+  @State private var caching = false
+  @State private var deployBranch = ""
+  @State private var busy = false
+  @State private var error: String?
+  @State private var status = ""
+  @State private var pending: String?
+  var body: some View {
+    Form {
+      if busy { ProgressView() }
+      if let error {
+        Section {
+          Text(error).foregroundStyle(.red)
+          Button(l.t("刷新", "Refresh")) { Task { await load() } }
+        }
+      }
+      if snapshot != nil {
+        Section(l.t("构建设置", "Build settings")) {
+          TextField(l.t("生产分支", "Production branch"), text: $branch)
+          TextField(l.t("构建命令", "Build command"), text: $command)
+          TextField(l.t("输出目录", "Output directory"), text: $output)
+          TextField(l.t("根目录", "Root directory"), text: $root)
+          Toggle(l.t("构建缓存", "Build caching"), isOn: $caching)
+          if controls.api.allowWrites {
+            Button(l.t("保存设置…", "Save settings…")) { pending = "save" }
+          }
+        }.disabled(!controls.api.allowWrites)
+        if controls.api.allowWrites {
+          if ["github", "gitlab"].contains(snapshot?["source"]["type"].string ?? "") {
+            Section(l.t("从 Git 部署", "Deploy from Git")) {
+              TextField(l.t("Git 分支", "Git branch"), text: $deployBranch)
+              Button(l.t("部署分支…", "Deploy branch…")) { pending = "deploy" }.disabled(
+                deployBranch.trimmed.isEmpty)
+            }
+          }
+          Section {
+            Button(l.t("清除构建缓存…", "Purge build cache…"), role: .destructive) { pending = "purge" }
+          }
+        }
+      }
+      if !status.isEmpty { Section { Text(status).foregroundStyle(.secondary) } }
+    }
+    .textInputAutocapitalization(.never).autocorrectionDisabled().disabled(busy)
+    .navigationTitle(l.t("构建与部署", "Build & deployment"))
+    .task { await load() }.refreshable { await load() }
+    .confirmationDialog(
+      l.t("确认操作", "Confirm action"),
+      isPresented: Binding(get: { pending != nil }, set: { if !$0 { pending = nil } }),
+      titleVisibility: .visible, presenting: pending
+    ) { action in
+      Button(l.t("继续", "Continue"), role: action == "purge" ? .destructive : nil) {
+        Task { await apply(action) }
+      }
+    } message: { action in
+      Text(
+        action == "deploy"
+          ? l.t("将部署分支 ", "Deploy branch ") + deployBranch
+            + l.t("，生产分支将更新线上服务", ". A production branch updates the live site")
+          : action == "purge"
+            ? l.t("下次构建将重新下载依赖", "The next build will download dependencies again")
+            : l.t("构建设置将在后续部署生效", "Build settings apply to subsequent deployments"))
+    }
+  }
+  @MainActor private func load() async {
+    guard !busy else { return }
+    busy = true
+    defer { busy = false }
+    error = nil
+    do {
+      let value = try await controls.read()
+      snapshot = value
+      branch = value["production_branch"].string
+      deployBranch = branch
+      command = value["build_config"]["build_command"].string
+      output = value["build_config"]["destination_dir"].string
+      root = value["build_config"]["root_dir"].string
+      caching = value["build_config"]["build_caching"] == .bool(true)
+    } catch {
+      self.error = error.localizedDescription
+      snapshot = nil
+    }
+  }
+  @MainActor private func apply(_ action: String) async {
+    guard !busy, let snapshot else { return }
+    busy = true
+    defer { busy = false }
+    error = nil
+    status = ""
+    pending = nil
+    do {
+      switch action {
+      case "save":
+        self.snapshot = try await controls.saveBuild(
+          expected: snapshot, branch: branch, command: command, output: output, root: root,
+          caching: caching)
+        status = l.t("构建设置已保存", "Build settings saved")
+      case "deploy":
+        let deployment = try await controls.deploy(branch: deployBranch, expected: snapshot)
+        status = l.t("已创建部署 ", "Deployment created ") + deployment["id"].string
+      default:
+        try await controls.purgeCache()
+        status = l.t("清除缓存请求已受理", "Build cache purge request accepted")
+      }
+    } catch { self.error = error.localizedDescription }
+  }
+}
+
+private struct PagesDeploymentLogs: View {
+  let controls: PagesControls
+  let deployment: JSON
+  @Environment(\.locale) private var l
+  @State private var live: JSON?
+  @State private var logs: JSON?
+  @State private var error: String?
+  @State private var busy = false
+  var body: some View {
+    List {
+      if let error {
+        Section {
+          Text(error).foregroundStyle(.red)
+          Button(l.t("重试", "Retry")) { Task { await load() } }
+        }
+      }
+      if busy { ProgressView() }
+      if let live {
+        Section(l.t("阶段", "Stages")) {
+          ForEach(Array(live["stages"].items.enumerated()), id: \.offset) { _, stage in
+            LabeledContent(stage["name"].string, value: stage["status"].string)
+          }
+          if let url = URL(string: live["url"].string), url.scheme == "https" {
+            Link(l.t("打开部署", "Open deployment"), destination: url)
+          }
+        }
+      }
+      if let logs {
+        Section(l.t("构建日志", "Build logs")) {
+          if logs["data"].items.isEmpty {
+            Text(l.t("暂无日志", "No logs available")).foregroundStyle(.secondary)
+          }
+          ForEach(Array(logs["data"].items.enumerated()), id: \.offset) { _, line in
+            VStack(alignment: .leading, spacing: 3) {
+              Text(line["line"].string).font(.caption.monospaced()).textSelection(.enabled)
+              if !line["ts"].string.isEmpty {
+                Text(line["ts"].string).font(.caption2).foregroundStyle(.secondary)
+              }
+            }
+          }
+        }
+      }
+    }
+    .navigationTitle(l.t("部署日志", "Deployment logs"))
+    .task { await load() }.refreshable { await load() }
+    .toolbar {
+      Button(l.t("刷新", "Refresh"), systemImage: "arrow.clockwise") { Task { await load() } }
+        .disabled(busy)
+    }
+  }
+  @MainActor private func load() async {
+    guard !busy else { return }
+    busy = true
+    defer { busy = false }
+    error = nil
+    do {
+      live = try await controls.api.json(
+        "GET", controls.project + "/deployments/" + deployment["id"].string.segment)
+      logs = try await controls.logs(deployment: deployment["id"].string)
+    } catch { self.error = error.localizedDescription }
+  }
+}
+
+private struct PagesFunctionsSettings: View {
+  let controls: PagesControls
+  @Environment(\.locale) private var l
+  @State private var environment = PagesEnvironment.production
+  @State private var snapshot: JSON?
+  @State private var date = ""
+  @State private var flags = ""
+  @State private var busy = false
+  @State private var error: String?
+  @State private var confirm = false
+  @State private var status = ""
+  private let bindingTypes = [
+    "d1_databases", "kv_namespaces", "r2_buckets", "services", "durable_object_namespaces",
+    "ai_bindings", "analytics_engine_datasets", "hyperdrive_bindings", "queue_producers",
+    "vectorize_bindings", "browsers", "mtls_certificates",
+  ]
+  var body: some View {
+    Form {
+      Section {
+        Picker(l.t("部署环境", "Deployment environment"), selection: $environment) {
+          Text(l.t("生产", "Production")).tag(PagesEnvironment.production)
+          Text(l.t("预览", "Preview")).tag(PagesEnvironment.preview)
+        }.pickerStyle(.segmented)
+      }
+      if busy { ProgressView() }
+      if let error {
+        Section {
+          Text(error).foregroundStyle(.red)
+          Button(l.t("刷新", "Refresh")) { Task { await load() } }
+        }
+      }
+      if snapshot != nil {
+        Section(l.t("兼容性", "Compatibility")) {
+          TextField("YYYY-MM-DD", text: $date)
+          TextField(
+            l.t("兼容性标记，每行一个", "Compatibility flags, one per line"), text: $flags, axis: .vertical)
+          if controls.api.allowWrites { Button(l.t("保存…", "Save…")) { confirm = true } }
+        }.disabled(!controls.api.allowWrites)
+        ForEach(bindingTypes, id: \.self) { kind in
+          let bindings = snapshot?["deployment_configs"][environment.rawValue][kind].fields ?? [:]
+          if !bindings.isEmpty {
+            Section(kind.replacingOccurrences(of: "_", with: " ")) {
+              ForEach(bindings.keys.sorted(), id: \.self) { name in
+                VStack(alignment: .leading, spacing: 3) {
+                  Text(name).font(.body.monospaced())
+                  Text((bindings[name] ?? .null).redacted.pretty).font(.caption.monospaced())
+                    .textSelection(.enabled)
+                }
+              }
+            }
+          }
+        }
+      }
+      if !status.isEmpty { Text(status).foregroundStyle(.secondary) }
+    }
+    .textInputAutocapitalization(.never).autocorrectionDisabled().disabled(busy)
+    .navigationTitle(l.t("Functions 与资源绑定", "Functions & resource bindings"))
+    .task { await load() }.refreshable { await load() }
+    .onChange(of: environment) { _, _ in populate() }
+    .confirmationDialog(
+      l.t("保存兼容性设置", "Save compatibility settings"), isPresented: $confirm,
+      titleVisibility: .visible
+    ) {
+      Button(l.t("保存", "Save")) { Task { await save() } }
+    } message: {
+      Text(l.t("将固定兼容性日期，后续部署生效", "Pins the compatibility date for subsequent deployments"))
+    }
+  }
+  private func populate() {
+    date = snapshot?["deployment_configs"][environment.rawValue]["compatibility_date"].string ?? ""
+    flags =
+      snapshot?["deployment_configs"][environment.rawValue]["compatibility_flags"].items.map(
+        \.string
+      ).joined(separator: "\n") ?? ""
+    status = ""
+  }
+  @MainActor private func load() async {
+    guard !busy else { return }
+    busy = true
+    defer { busy = false }
+    error = nil
+    do {
+      snapshot = try await controls.read()
+      populate()
+    } catch {
+      self.error = error.localizedDescription
+      snapshot = nil
+    }
+  }
+  @MainActor private func save() async {
+    guard !busy, let snapshot else { return }
+    busy = true
+    defer { busy = false }
+    error = nil
+    do {
+      self.snapshot = try await controls.saveFunctions(
+        environment: environment, date: date.trimmed,
+        flags: flags.split(whereSeparator: \.isNewline).map { String($0).trimmed },
+        expected: snapshot)
+      status = l.t("兼容性设置已保存", "Compatibility settings saved")
+    } catch { self.error = error.localizedDescription }
+  }
+}

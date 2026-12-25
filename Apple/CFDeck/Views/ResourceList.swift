@@ -257,11 +257,17 @@ struct ResourceDetail: View {
         link(.deployments, script)
         link(.secrets, script)
       }
+      if kind == .scripts || !item["name"].string.isEmpty {
+        WorkerManagement(api: api, script: script)
+      }
     case .pages:
       Section {
         link(.pageDomains)
         link(.pageBuilds)
       }
+      PagesManagement(api: api, project: path, deployment: nil)
+    case .pageBuilds:
+      PagesManagement(api: api, project: parent, deployment: item)
     case .gateways:
       Section {
         link(.logs)
