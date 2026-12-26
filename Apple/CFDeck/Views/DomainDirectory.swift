@@ -213,16 +213,16 @@ struct DomainDirectory: View {
         ViewThatFits(in: .horizontal) {
           HStack(spacing: 12) {
             scope.fixedSize()
-            findDomain
+            findDomain()
           }
           HStack(spacing: 8) {
             scope
-            findDomain.labelStyle(.iconOnly)
+            findDomain(iconOnly: true)
           }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
       } else {
-        findDomain
+        findDomain()
       }
     }
   }
@@ -236,12 +236,26 @@ struct DomainDirectory: View {
     .onChange(of: registeredOnly) { limit = 25 }
   }
 
-  private var findDomain: some View {
-    Button(l.t("查找域名", "Find a domain"), systemImage: "magnifyingglass") {
+  private func findDomain(iconOnly: Bool = false) -> some View {
+    let title = l.t("查找域名", "Find a domain")
+    return Button {
       finding = true
+    } label: {
+      HStack(spacing: 5) {
+        Image(systemName: "magnifyingglass")
+        if !iconOnly { Text(title).lineLimit(1) }
+      }
+      .font(.subheadline.weight(.medium))
+      .padding(.horizontal, 12)
+      .frame(minWidth: 44, minHeight: 32)
+      .background(.tint.opacity(0.12), in: Capsule())
+      .frame(minHeight: 44)
+      .contentShape(.rect)
     }
-    .buttonStyle(.bordered)
+    .buttonStyle(.plain)
+    .foregroundStyle(.tint)
     .fixedSize()
+    .accessibilityLabel(title)
     .accessibilityIdentifier("findDomain")
   }
 

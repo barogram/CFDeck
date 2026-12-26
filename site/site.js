@@ -1,7 +1,7 @@
 'use strict';
 
 const CFDECK_SITE = Object.freeze({
-  version: '0.1.2',
+  version: '0.1.3',
   repository: 'https://github.com/barogram/CFDeck',
   defaultLanguage: 'zh-CN',
 });

@@ -1,9 +1,9 @@
 # Changelog
 
-## v0.1.2
+## v0.1.3
 
 - 修复账户设置中「取消」无法关闭弹窗的问题。保存失败时直接显示原因。
-- 域名筛选和查找入口排在同一行。邮件路由优先显示已启用的域名。Tunnel 和 Access 各入口显示资源数，读取失败时显示「—」。
+- 域名筛选和查找入口排在同一行，窄屏下查找按钮与筛选栏等高。邮件路由优先显示已启用的域名。Tunnel 和 Access 各入口显示资源数，读取失败时显示「—」。
 - 在列表里查看 Worker 调用与错误、Pages 自定义域名、R2 存储类型和令牌授权策略数。支持删除的资源可从行尾发起删除，仍需确认。
 
 - Fixed cancellation in account settings and made save errors visible immediately.
