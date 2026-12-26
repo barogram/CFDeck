@@ -133,6 +133,16 @@ private struct PagesBindingEditor: View {
   private var environmentName: String {
     item.environment == .production ? l.t("生产", "Production") : l.t("预览", "Preview")
   }
+  private var reviewSummary: String {
+    let resource = kind.title(english: english)
+    var lines = ["\(environmentName) · \(resource)", name]
+    for field in kind.fields {
+      guard let value = values[field.key], !value.isEmpty else { continue }
+      let label = english ? field.en : field.zh
+      lines.append("\(label) · \(value)")
+    }
+    return lines.joined(separator: "\n")
+  }
 
   init(controls: PagesControls, item: PagesBindingSelection, changed: @escaping () async -> Void) {
     self.controls = controls
@@ -213,12 +223,7 @@ private struct PagesBindingEditor: View {
         Button(l.t("取消", "Cancel"), role: .cancel) {}
         Button(l.t("确认保存", "Confirm save")) { Task { await save(removing: false) } }
       } message: {
-        Text(
-          environmentName + " · " + kind.title(english: english) + "\n" + name + "\n"
-            + kind.fields.compactMap { field in
-              let value = values[field.key] ?? ""
-              return value.isEmpty ? nil : (english ? field.en : field.zh) + " · " + value
-            }.joined(separator: "\n"))
+        Text(reviewSummary)
       }
       .alert(l.t("删除资源绑定？", "Delete resource binding?"), isPresented: $deleting) {
         Button(l.t("取消", "Cancel"), role: .cancel) {}
