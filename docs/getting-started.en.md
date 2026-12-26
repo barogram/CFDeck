@@ -21,6 +21,10 @@ A dedicated service token takes priority over the account default. A 403 respons
 
 ## Common tasks
 
+- **Domains & sites** combines Cloudflare zones and registrations in the current account. Select **Registered here** for auto-renewal. Missing DNS counts, registrars or expiration dates can reflect [token permissions](token-permissions.md) or incomplete registry data.
+- **Find a domain** suggests names from a keyword. Select **Check now** to verify availability and prices, or choose **Exact domain**. Reserved names and unsupported extensions can also be unavailable. Complete purchases on Cloudflare.
+- **Email Routing** lists ordinary rules and enabled counts separately from catch-all. If routing is on but misconfigured, open the domain and check **Mail delivery & MX / SPF**.
+- On wide screens, use the row buttons to jump to versions, deployments, files or logs. On iPhone, swipe right or long-press the row. Counts marked “Loaded” or “On page” cover only those resources.
 - **DNS search** starts with All domains. Enter `blo` and press Return to find a record such as `blog.example.org`. Filter by type or proxy status. Select the record to edit it. When adding a record, choose a domain, then enter `@` for the root or `blog` for a subdomain. Use the full name for nested hosts. Import and export are available from a single domain.
 - **Workers** lets you rename a Worker with Edit → Worker name → Save. Review the new name and confirm. Check any deployment tools and URLs that refer to the old name. Under Versions & variables, uploading a single JavaScript ES module or editing a text variable creates an undeployed version. Deploy it explicitly from Versions or split traffic between two versions.
 - **Pages** keeps production and preview settings separate. Select a project → Resource bindings, choose the environment and add a binding to an existing resource. Deploy the project for the new binding to take effect. Removing the binding leaves the underlying resource intact.

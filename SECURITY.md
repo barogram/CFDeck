@@ -12,7 +12,7 @@ Updates use preflight reads where possible. A concurrent change between verifica
 
 ## Network and privacy
 
-CFDeck includes no telemetry, advertising SDK, device fingerprinting or crash reporter. There is no CFDeck relay, scheduled background refresh, menu bar helper or launch service. The app calls Cloudflare and the integrations you configure. Overview charts request your service metrics from Cloudflare. Public DNS checks send the selected name and type to cloudflare-dns.com. A proxy check requests Cloudflare's public IP list without account credentials.
+CFDeck includes no telemetry, advertising SDK, device fingerprinting or crash reporter. There is no CFDeck relay, scheduled background refresh, menu bar helper or launch service. The app calls Cloudflare and the integrations you configure. Overview charts request your service metrics from Cloudflare. Domains & sites queries Cloudflare WHOIS for site names missing from your registration list when a Registrar token is configured. Domain search sends the text you submit to Cloudflare Registrar. Public DNS checks send the selected name and type to cloudflare-dns.com. A proxy check requests Cloudflare's public IP list without account credentials.
 
 App-level HTTP CONNECT or SOCKS5 settings override per-account routes. A failed explicit proxy does not fall back to a direct request. Local network access may be requested for a proxy or private endpoint. File access uses system pickers and user-directed drops. Image paste requires an explicit action. Transcription uses a chosen WAV file and does not use the microphone.
 

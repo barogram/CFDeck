@@ -51,13 +51,14 @@ On Mac, press <kbd>⌘</kbd> <kbd>K</kbd> to search DNS across all domains or <k
 
 | Service | Actions |
 | --- | --- |
-| Sites and DNS | Add, pause or remove a site. Search across domains, filter by type or proxy status, edit 21 record types, toggle the proxy in bulk, import or export BIND files and check public DNS answers. |
-| SSL, Registrar and redirects | Change SSL/TLS settings, request an Origin CA certificate with a CSR, revoke a certificate, review expiration dates, set auto-renewal and manage bulk redirects. |
+| Domains & sites | Check site status, DNS count, registrar and expiration in one row. Add, pause or remove a site and manage auto-renewal for registrations in this account. Check availability and pricing before buying on Cloudflare. |
+| DNS | Search across domains, filter by type or proxy status, edit 21 record types, toggle the proxy in bulk, import or export BIND files and check public DNS answers. |
+| SSL and redirects | Change SSL/TLS settings, request an Origin CA certificate with a CSR, revoke a certificate and manage bulk redirects. |
 | Workers | Create, rename or delete a Worker. Manage domains, routes, secrets, Cron triggers, logging and tags. Upload a single JavaScript module, edit text variables, review versions and split traffic. |
 | Pages | Manage projects and domains. Configure variables, secrets and bindings for production and preview separately. Deploy a Git branch, read logs, retry a build or roll back. |
 | Tunnel and Access | Manage tunnels, public hostnames, private networks, hostname routes and virtual networks. Configure self-hosted apps, policies and service tokens. |
 | R2 | Manage buckets, custom domains, public access, CORS and lifecycle rules. With S3 credentials, upload, download, copy or delete objects and copy URLs or Markdown links. |
-| Email Routing | Generate aliases, edit rules and catch-all behavior, manage destinations and configure mail DNS. |
+| Email Routing | Compare routing status, enabled rules and catch-all settings by domain. Generate aliases, edit rules and catch-all behavior, manage destinations and configure mail DNS. |
 | AI Gateway and Workers AI | Manage gateways, domains, routes and model aliases. Inspect logs, submit ratings, check usage, generate embeddings and transcribe audio. |
 | API tokens | Enable **Show API token management** in Settings. Scope policies by zone, account or user. Set validity and IP restrictions, disable, roll or revoke tokens. |
 

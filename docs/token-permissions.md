@@ -7,12 +7,13 @@ Use [Cloudflare API tokens](https://developers.cloudflare.com/fundamentals/api/g
 | Overview | Zone Analytics Read for HTTP traffic on each selected domain. Account Analytics Read for Workers metrics. Resource summaries use the corresponding product's read permission |
 | Site discovery and DNS | Zone Read, DNS Read. Add DNS Edit to change records. Site creation, pause and removal need Zone Edit |
 | Certificates and SSL | Zone Settings and SSL and Certificates access. [Origin CA requests](https://developers.cloudflare.com/api/ssl/origin-ca-certificates/methods/create/) also require Zone Read in CFDeck to verify the selected account and domain |
-| Registrar and redirects | Registrar access for registrations. List and Redirect Rules access for account lists and the redirect ruleset |
+| Domains & sites | Registrar Domains Read for registrations, [suggestions](https://developers.cloudflare.com/api/registrar/registrations/methods/search/) and [availability checks](https://developers.cloudflare.com/api/registrar/registrations/methods/check/). Changing auto-renewal requires write access. Optional Intel Read and account access on the Registrar token allow [WHOIS lookups](https://developers.cloudflare.com/api/intel/whois/methods/get/) for unmatched sites |
+| Redirects | List and Redirect Rules access for account lists and the redirect ruleset |
 | Tunnel | Cloudflare Tunnel read or write, plus private network route and virtual network access as needed. Removal checks Zone, DNS and Access reads. Creating a hostname requires DNS Edit |
 | Private hostname routes | Cloudflare One Networks Read or Cloudflare Tunnel Read. Use the corresponding Write scope for [route changes](https://developers.cloudflare.com/api/network/routes/hostname/methods/edit/). Grant Tunnel Read to populate the tunnel picker |
 | Access | Access Applications and Policies for the selected account. [Service tokens](https://developers.cloudflare.com/api/zero-trust/access/service-tokens/) require Access: Service Tokens Read or Write. Rotation changes the credential used by protected clients |
 | R2 | Workers R2 Storage for bucket administration. Create [R2 S3 credentials](https://developers.cloudflare.com/r2/api/s3/tokens/) separately for objects |
-| Email Routing | Email Routing Rules and Email Routing Addresses. Zone read for ownership checks and DNS access to inspect and change mail delivery |
+| Email Routing | Zone Read on the email token for the domain list and ownership checks. Zone Settings Read for [routing status](https://developers.cloudflare.com/api/email-routing/settings/methods/get/), Email Routing Rules Read for rules and catch-all, Email Routing Addresses Read for destinations. Add corresponding write permissions and DNS access to change mail delivery |
 | Workers and Pages | Workers Scripts Read or Write for Worker settings and versions. Workers Routes for zone routes. Cloudflare Pages Read or Write for projects and bindings |
 | AI | AI Gateway, Workers AI and Account Analytics for usage. Inference and some configuration changes can incur provider charges |
 
