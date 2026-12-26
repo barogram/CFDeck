@@ -1,42 +1,84 @@
-<p align="center"><img src="site/icon.png" alt="CFDeck" width="92"></p>
+<p align="center">
+  <img src="site/icon.png" alt="" width="88">
+</p>
+<h1 align="center">CFDeck</h1>
+<p align="center">用 Mac、iPhone 和 iPad 管理 Cloudflare</p>
+<p align="center">
+  <a href="https://cfdeck.bevelic.dev/?lang=zh-CN">官网</a> ·
+  <a href="https://cfdeck.bevelic.dev/?lang=zh-CN#try">在线体验</a> ·
+  <a href="https://github.com/barogram/CFDeck/releases/latest">下载最新版</a> ·
+  <a href="docs/getting-started.md">使用指南</a> ·
+  <a href="README.md">English</a>
+</p>
 
-# CFDeck
+CFDeck 是一个用 SwiftUI 开发的开源 Cloudflare 客户端。打开概览就能看到各域名过去 24 小时的流量、快到期的域名、异常隧道和失败的部署。点进对应服务，可以改解析、给 Worker 分配流量，或查看 Pages 构建失败在哪一步。
 
-[English](README.md) · [官网](https://cfdeck.bevelic.dev/) · [在线体验](https://cfdeck.bevelic.dev/#try) · [下载](https://github.com/barogram/CFDeck/releases/latest) · [权限指南](docs/token-permissions.md)
+<p align="center">
+  <a href="site/mac.webp"><img src="site/mac.webp" alt="Mac 侧栏与概览，显示流量、隧道和域名到期提醒" width="71%"></a>
+  <a href="site/phone.webp"><img src="site/phone.webp" alt="iPhone 概览与底部导航" width="24.5%"></a>
+</p>
 
-**SwiftUI** · iOS 26+ · iPadOS 26+ · macOS 26+ (Apple silicon) · [MIT](LICENSE)
+## 在浏览器里试试
 
-CFDeck 把常用的 Cloudflare 服务放进一款 Apple 原生应用。可以跨站点查找解析记录，排查隧道连接，上传文件到 R2，或者把生产流量切回上一个 Worker 版本。
+打开[官网交互区](https://cfdeck.bevelic.dev/?lang=zh-CN#try)，无需登录或提供 Token。
 
-## 开始使用
+- 在「概览」切换域名，比较请求量和传输量。
+- 在 DNS 搜索 `blo`，打开 `blog.example.org`，修改记录内容或切换代理。
+- 在 Workers 拖动滑块，给新版本分配 5% 的流量，点「应用分流」。
 
-1. 从 [GitHub Releases](https://github.com/barogram/CFDeck/releases/latest) 下载。Apple 芯片 Mac（macOS 26+）选择 DMG，打开后将 CFDeck 拖到「应用程序」。Mac 版采用临时签名，未经 Apple 公证。iPhone、iPad 选择未签名 IPA，安装前需自行签名。
-2. 填写账户 ID 和 API Token，或[导入配置文件](docs/getting-started.md)。默认简体中文，在连接页右上角或设置中可切换英文。
-3. 新 Token 默认在本机只读。点「＋」或「本机只读」可查看当前凭证和适用服务，按需开启「允许修改资源」。Cloudflare 仍按 Token 的实际权限处理请求。
+网页只操作当前页面的样例数据，点「重置」即可恢复。管理自己的账户需要安装应用。
 
-| 功能 | 常用操作 |
+## 安装
+
+| 设备 | 下载与安装 |
 | --- | --- |
-| 概览 | 查看域名流量趋势、到期提醒、隧道状态、Workers 错误和 Pages 部署失败 |
-| 站点 | 跨域名搜索 DNS，按代理状态筛选、检查公共解析、编辑记录，导入导出 BIND，用 CSR 申请源站证书，管理自动续费和重定向 |
-| 网络 | 管理 Tunnel、主机名、私网路由、虚拟网络、自托管 Access 应用和策略 |
-| 存储 | 管理 R2 桶、自定义域名、生命周期与 CORS。通过单独的 S3 凭证上传、下载、复制和删除对象 |
-| 邮件 | 管理转发规则、Catch-all、目的地址与收信 DNS。可单独接入 Resend |
-| API 令牌 | 在「设置」开启「显示 API 令牌管理」。按站点、账户和用户授权，核对有效期与 IP 限制，启停、轮换或删除云端令牌 |
-| Workers | 管理路由、密钥、域名、定时触发器、日志和标签，查看绑定与版本，切换或分配生产流量 |
-| Pages | 管理项目、域名、生产与预览变量、密钥、构建设置，触发 Git 部署、查看日志、重试或回滚 |
-| AI | 查看网关日志和用量，管理路由与模型别名，运行向量化和语音转写 |
-| 可选集成 | 使用各自的凭证连接 Tailscale、Headscale 和 Pangolin |
+| Apple 芯片 Mac，macOS 26 或更高版本 | [下载 DMG](https://cfdeck.bevelic.dev/?lang=zh-CN#download)，打开后将 CFDeck 拖到「应用程序」。Mac 版采用临时签名，未经 Apple 公证。 |
+| iPhone、iPad，iOS 或 iPadOS 26 或更高版本 | [下载 IPA](https://cfdeck.bevelic.dev/?lang=zh-CN#download)，用自己的证书签名后安装。也可以直接用 Xcode 运行源码。 |
 
-## 配置与安全
+[GitHub Releases](https://github.com/barogram/CFDeck/releases/latest) 提供安装包、SHA-256 校验文件和更新说明。「设置 → 软件更新」可开启自动检查。Mac 下载并验证新版后，下次启动时会先备份旧版再安装。iPhone 和 iPad 仍需自行签名。
 
-**应用无遥测、广告、崩溃上报或后台轮询。** CFDeck 直接访问已配置服务的 API。启动时优先读取环境变量和本地 JSON，账户信息加密保存在设备上，日常启动无需输入口令，也不调用钥匙串。解密密钥和密文位于同一私有目录，能读取两份文件的人可以还原配置。详见[安全说明](SECURITY.md)。
+## 连接账户
 
-「设置 → 软件更新」可手动检查 GitHub 正式版。自动检查默认关闭。开启后，Mac 会下载并验证新版，下次启动时备份并替换旧版。iPhone 和 iPad 可下载 IPA，自行签名后安装。
+1. 打开 [Cloudflare 控制台](https://dash.cloudflare.com/)，复制 Account ID。按[权限指南](docs/token-permissions.md)创建 [API Token](https://dash.cloudflare.com/profile/api-tokens)，只勾选需要的服务和域名。
+2. 在 CFDeck 填入这两项，点「连接账户」。先用默认的只读模式查看资源。在概览顶部点账户名可切换账户。
+3. 要修改资源时，点「本机只读」或「＋」，核对当前凭证和共用它的服务，开启「允许修改资源」并保存。若仍提示 403，请核对 Token 的权限和资源范围。
 
-[配置同步](docs/getting-started.md#配置同步)默认关闭。选择 iCloud Drive 文件夹或 HTTPS WebDAV，可手动比对并合并加密账户。同步密钥单独保管，导入的账户默认只读。HTTP 或 SOCKS5 代理可以按应用或账户设置。
+同一账户可以共用一个 Token，也可以给某些服务指定专用 Token。比如，默认 Token 只读，另给 Workers 配一个能发布的 Token。专用 Token 优先，授权失败时不会自动换用其他凭证。
 
-Apple 原生版从 **v0.0.1** 开始。旧版仍可通过原发布标签下载。新版不会自动读取旧版凭证，首次使用请重新配置。
+Mac 上按 <kbd>⌘</kbd> <kbd>K</kbd> 搜索所有域名的 DNS 记录，按 <kbd>⌘</kbd> <kbd>,</kbd> 打开设置。应用默认使用简体中文，连接页和设置里都能切换英文。
 
-[安装与配置](docs/getting-started.md) · [开发指南](docs/development.md) · [验收范围](docs/acceptance.md) · [更新记录](CHANGELOG.md) · [MIT 许可](LICENSE)
+## 支持的功能
 
-如果用着顺手，欢迎在 GitHub 点个 Star。遇到问题可以[提交 Issue](https://github.com/barogram/CFDeck/issues)，请先隐去密钥、域名和账户信息。
+| 服务 | 可以做什么 |
+| --- | --- |
+| 站点与 DNS | 添加、暂停或移除站点。跨域名搜索，按类型和代理状态筛选，编辑 21 种记录，批量切换代理，导入导出 BIND 文件，检查公共 DNS 应答。 |
+| SSL、域名注册与重定向 | 修改 SSL/TLS 设置，用 CSR 申请源站证书或吊销证书，查看到期日、设置自动续费，管理批量重定向列表和规则。 |
+| Workers | 创建、改名和删除 Worker，管理域名、路由、密钥、定时触发器、日志和标签。上传单个 JavaScript 模块，修改文本变量，查看版本并分配流量。 |
+| Pages | 管理项目和域名，分别配置生产与预览环境的变量、密钥和资源绑定。从 Git 分支部署、查日志、重试或回滚。 |
+| Tunnel 与 Access | 管理隧道、公开主机名、私网网段、私有主机名和虚拟网络。配置自托管应用、访问策略和服务令牌。 |
+| R2 | 管理存储桶、自定义域名、公开访问、CORS 和生命周期规则。另配 S3 凭证后可上传、下载、复制、删除文件，生成直链或 Markdown。 |
+| Email Routing | 生成随机别名，编辑转发规则、Catch-all、目的地址和收信 DNS。 |
+| AI Gateway 与 Workers AI | 管理网关、自定义域名、路由和模型别名。查看请求日志、提交评分、查用量、生成向量或转写音频。 |
+| API 令牌 | 在「设置」开启「显示 API 令牌管理」，按域名、账户或用户分配权限，设置有效期和 IP 限制，启停、轮换或撤销令牌。 |
+
+[按操作查找入口和限制](docs/capabilities.md) · [配置 R2 和独立服务](docs/token-permissions.md#optional-connections)
+
+Tailscale、Headscale、Pangolin 和 Resend 可单独接入，分别使用各自的凭证。CFDeck 不接管系统 VPN。
+
+## 数据与隐私
+
+CFDeck 直接访问你配置的服务。应用没有遥测、广告、崩溃上报或后台轮询。首次连接后，账户保存在设备上，重新打开无需输入口令。
+
+- 启动时优先读取环境变量和[本地配置文件](docs/getting-started.md#不输入密码的启动方式)。应用不调用钥匙串。工作区密文和解密密钥存放在同一私有目录，能读取两者的人可以还原账户。导入的 JSON 原件仍是明文。
+- [配置同步](docs/getting-started.md#配置同步)默认关闭。可以手动比对并合并 iCloud Drive 或 HTTPS WebDAV 中的加密配置。同步密钥需单独保管。
+- 可为整个应用或单个账户设置 HTTP CONNECT 或 SOCKS5 代理。应用代理优先。网络请求和凭证保护范围见[安全说明](SECURITY.md)。
+
+## 从源码运行
+
+用 Xcode 26 或更高版本打开 `CFDeck.xcodeproj`，选择 `CFDeck` 和 iPhone 模拟器、iPad 模拟器或 My Mac (Mac Catalyst)，按 <kbd>⌘</kbd> <kbd>R</kbd>。构建和测试命令见[开发指南](docs/development.md)。
+
+如果有一项常用操作还得回网页版完成，欢迎[提个 Issue](https://github.com/barogram/CFDeck/issues/new/choose)，写清从哪个页面进入、想完成什么。请隐去 Token、账户 ID、域名和请求内容。安全问题请按[安全说明](SECURITY.md)私下报告。
+
+[参与贡献](CONTRIBUTING.md) · [更新记录](CHANGELOG.md) · [MIT 许可](LICENSE)
+
+CFDeck 是独立开源项目，与 Cloudflare 没有隶属关系。

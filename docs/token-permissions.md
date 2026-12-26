@@ -9,10 +9,11 @@ Use [Cloudflare API tokens](https://developers.cloudflare.com/fundamentals/api/g
 | Certificates and SSL | Zone Settings and SSL and Certificates access. [Origin CA requests](https://developers.cloudflare.com/api/ssl/origin-ca-certificates/methods/create/) also require Zone Read in CFDeck to verify the selected account and domain |
 | Registrar and redirects | Registrar access for registrations. List and Redirect Rules access for account lists and the redirect ruleset |
 | Tunnel | Cloudflare Tunnel read or write, plus private network route and virtual network access as needed. Removal checks Zone, DNS and Access reads. Creating a hostname requires DNS Edit |
-| Access | Access Applications and Policies for the selected account |
+| Private hostname routes | Cloudflare One Networks Read or Cloudflare Tunnel Read. Use the corresponding Write scope for [route changes](https://developers.cloudflare.com/api/network/routes/hostname/methods/edit/). Grant Tunnel Read to populate the tunnel picker |
+| Access | Access Applications and Policies for the selected account. [Service tokens](https://developers.cloudflare.com/api/zero-trust/access/service-tokens/) require Access: Service Tokens Read or Write. Rotation changes the credential used by protected clients |
 | R2 | Workers R2 Storage for bucket administration. Create [R2 S3 credentials](https://developers.cloudflare.com/r2/api/s3/tokens/) separately for objects |
 | Email Routing | Email Routing Rules and Email Routing Addresses. Zone read for ownership checks and DNS access to inspect and change mail delivery |
-| Workers and Pages | Workers Scripts, Workers Routes for zone routes, Workers R2 Storage only if needed, and Cloudflare Pages for projects |
+| Workers and Pages | Workers Scripts Read or Write for Worker settings and versions. Workers Routes for zone routes. Cloudflare Pages Read or Write for projects and bindings |
 | AI | AI Gateway, Workers AI and Account Analytics for usage. Inference and some configuration changes can incur provider charges |
 
 Select **+** or **Read-only on this device** to review the credential and the services that share it. **Allow resource changes** enables local writes for all services using this credential. Turn it off in **Settings → account → credential**. R2 bucket rules use a Cloudflare API token. File uploads use the separate R2 S3 connection.
@@ -36,6 +37,8 @@ To separate credentials, assign **Account API Tokens** or **User API Tokens** to
 4. Save the new secret immediately. CFDeck does not store it automatically. Copy uses the local clipboard with a 60-second expiration. [Rolling the secret](https://developers.cloudflare.com/fundamentals/api/how-to/roll-token/) invalidates the old one immediately. Update all clients. Use a separate credential to change the token managing the current connection.
 
 ## Optional connections
+
+For object transfers, configure the R2 access key ID and secret access key for the intended bucket. Bucket policies and public access use the account API token.
 
 - [Tailscale](https://tailscale.com/kb/1101/api) uses its own API key and tailnet. Route approval changes the full approved set. Keep any routes you still need.
 - [Headscale](https://headscale.net/stable/ref/api/) uses your server's HTTPS origin and API key. Check that your server exposes the expected v1 API.

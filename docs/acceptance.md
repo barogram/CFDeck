@@ -1,5 +1,7 @@
 # CFDeck v0.0.1 原生版验收记录
 
+这是 v0.0.1 的历史记录。当前可用功能请查阅[功能清单](capabilities.md)。
+
 原生工程以 SwiftUI、Foundation、CryptoKit 和系统框架实现，启动无需钥匙串或额外口令。业务和页面划分见 [PLAN.md](../PLAN.md)。本次以 Apple 设备包为发布目标，旧版账号库不会自动迁移。
 
 | 事项 | 结果 |

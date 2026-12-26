@@ -22,6 +22,6 @@ For a local Mac installation, run `scripts/install-mac.sh /path/to/CFDeck.app`. 
 
 ## Website
 
-Open `site/index.html` directly, or run `python3 -m http.server 8080 --bind 127.0.0.1 --directory site` and visit localhost. Chinese copy lives in the HTML. Match each `data-i18n` key to the English text in `site/site.js`. Keep the default version, update notice and no-script download URLs in sync with the release.
+Open `site/index.html` directly, or run `python3 -m http.server 8080 --bind 127.0.0.1 --directory site` and visit localhost. Chinese copy lives in the HTML. Match each `data-i18n` key to the English text in `site/site.js`. Use `?lang=en#try` or `?lang=zh-CN#try` to link directly to the preview. Explicit language links override the saved browser preference. Keep the default version, update notice and no-script download URLs in sync with the release.
 
 The interactive preview is isolated in `site/playground.js` and `site/playground.css`. Use reserved example domains and documentation IP ranges only. No credentials or network requests belong in the preview. Use the isolated overview fixture for device screenshots. Check the language switch, the DNS search and the Worker slider at both phone and desktop widths. GitHub Pages publishes only the contents of `site/`.
