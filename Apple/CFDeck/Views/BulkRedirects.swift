@@ -98,6 +98,16 @@ struct BRDetail: View {
   @State private var removeIndex: Int?
   @State private var deleteList = false
   @State private var showEditor = false
+  @State private var sourceURL = ""
+  @State private var targetURL = ""
+  @State private var statusCode = 301
+  @State private var includeSubdomains = false
+  @State private var subpathMatching = false
+  @State private var preserveQuery = false
+  @State private var preservePath = true
+  @State private var entryComment = ""
+  @State private var advanced = false
+  @State private var metadata: [String: Any]?
   @State private var ruleset: [String: Any]?
   @State private var pendingRule: String?
   private var base: String { "/accounts/\(accountID)" }
@@ -133,9 +143,7 @@ struct BRDetail: View {
       Section(t("重定向条目", "Redirect entries")) {
         ForEach(Array(rows.enumerated()), id: \.offset) { index, row in
           Button {
-            editor = index
-            itemText = TNJSON.pretty(row.filter { $0.key == "redirect" || $0.key == "comment" })
-            showEditor = true
+            editEntry(row, index: index)
           } label: {
             let redirect = row["redirect"] as? [String: Any] ?? [:]
             VStack(alignment: .leading) {
@@ -145,6 +153,11 @@ struct BRDetail: View {
           }.swipeActions {
             Button(t("删除", "Delete"), role: .destructive) { removeIndex = index }.disabled(
               !api.allowWrites || busy)
+          }.contextMenu {
+            Button(t("编辑…", "Edit…"), systemImage: "pencil") { editEntry(row, index: index) }
+            Button(t("删除…", "Delete…"), systemImage: "trash", role: .destructive) {
+              removeIndex = index
+            }.disabled(!api.allowWrites || busy)
           }
         }
         if !busy && rows.isEmpty && error == nil {
@@ -164,15 +177,39 @@ struct BRDetail: View {
       .sheet(isPresented: $showEditor) {
         NavigationStack {
           Form {
-            Text(
-              t(
-                "编辑 redirect 字段；source_url、target_url、status_code 为核心设置",
-                "Edit redirect fields including source_url, target_url and status_code"))
-            TextEditor(text: $itemText).font(.body.monospaced()).frame(minHeight: 350)
+            ReadOnlyNotice(api: api)
+            Section {
+              TextField(t("来源网址", "Source URL"), text: $sourceURL)
+                .textInputAutocapitalization(.never).autocorrectionDisabled()
+              TextField(t("目标网址", "Target URL"), text: $targetURL)
+                .textInputAutocapitalization(.never).autocorrectionDisabled()
+              Picker(t("重定向状态码", "Redirect status"), selection: $statusCode) {
+                Text(t("301 永久重定向", "301 Permanent")).tag(301)
+                Text(t("302 临时重定向", "302 Temporary")).tag(302)
+                Text(t("307 临时重定向（保留方法）", "307 Temporary, preserve method")).tag(307)
+                Text(t("308 永久重定向（保留方法）", "308 Permanent, preserve method")).tag(308)
+              }
+            }
+            Section(t("匹配与转发", "Matching and forwarding")) {
+              Toggle(t("匹配子域名", "Include subdomains"), isOn: $includeSubdomains)
+              Toggle(t("匹配子路径", "Match subpaths"), isOn: $subpathMatching)
+              Toggle(t("保留查询参数", "Preserve query string"), isOn: $preserveQuery)
+              Toggle(t("保留路径后缀", "Preserve path suffix"), isOn: $preservePath)
+              TextField(t("备注（可选）", "Comment (optional)"), text: $entryComment)
+            }
+            Toggle(t("高级 JSON", "Advanced JSON"), isOn: $advanced)
+              .onChange(of: advanced) { _, enabled in
+                if enabled { itemText = TNJSON.pretty(entryFields()) }
+              }
+            if advanced {
+              TextEditor(text: $itemText).font(.body.monospaced()).frame(minHeight: 300)
+            }
+            if let error { Text(error).foregroundStyle(.red) }
+            if busy { ProgressView() }
           }.navigationTitle(t("重定向", "Redirect"))
             .toolbar {
               ToolbarItem(placement: .cancellationAction) {
-                Button(t("取消", "Cancel")) { showEditor = false }
+                Button(t("取消", "Cancel")) { showEditor = false }.disabled(busy)
               }
               ToolbarItem(placement: .confirmationAction) {
                 Button(t("保存", "Save")) { Task { await saveItem() } }.disabled(
@@ -247,32 +284,66 @@ struct BRDetail: View {
     do {
       rows = try await items()
       let metadata = try TNJSON.result(await api.request("GET", path))
+      self.metadata = metadata
       description = metadata["description"] as? String ?? ""
       ruleset = try await entrypoint()
       error = nil
     } catch { self.error = error.localizedDescription }
   }
-  private func addEntry() {
-    editor = nil
-    itemText =
-      "{\"redirect\":{\"source_url\":\"https://example.com/old\",\"target_url\":\"https://example.com/new\",\"status_code\":301,\"include_subdomains\":false,\"subpath_matching\":false,\"preserve_query_string\":true,\"preserve_path_suffix\":false}}"
+  private func editEntry(_ row: [String: Any], index: Int?) {
+    let redirect = row["redirect"] as? [String: Any] ?? [:]
+    editor = index
+    sourceURL = redirect["source_url"] as? String ?? ""
+    targetURL = redirect["target_url"] as? String ?? ""
+    statusCode = redirect["status_code"] as? Int ?? 301
+    includeSubdomains = redirect["include_subdomains"] as? Bool ?? false
+    subpathMatching = redirect["subpath_matching"] as? Bool ?? false
+    preserveQuery = redirect["preserve_query_string"] as? Bool ?? false
+    preservePath = redirect["preserve_path_suffix"] as? Bool ?? true
+    entryComment = row["comment"] as? String ?? ""
+    itemText = TNJSON.pretty(row.filter { $0.key == "redirect" || $0.key == "comment" })
+    advanced = false
+    error = nil
     showEditor = true
   }
+  private func addEntry() { editEntry([:], index: nil) }
+  private func entryFields() -> [String: Any] {
+    var redirect =
+      editor.flatMap { rows.indices.contains($0) ? rows[$0]["redirect"] as? [String: Any] : nil }
+      ?? [:]
+    redirect["source_url"] = sourceURL.trimmed
+    redirect["target_url"] = targetURL.trimmed
+    redirect["status_code"] = statusCode
+    redirect["include_subdomains"] = includeSubdomains
+    redirect["subpath_matching"] = subpathMatching
+    redirect["preserve_query_string"] = preserveQuery
+    redirect["preserve_path_suffix"] = preservePath
+    return ["redirect": redirect, "comment": entryComment]
+  }
   private func updateDescription() async {
+    guard !busy else { return }
+    busy = true
+    defer { busy = false }
     do {
-      guard api.allowWrites else { throw TNError(message: "Read only") }
+      guard api.allowWrites, let metadata else { throw DeckError.denied }
+      let latest = try TNJSON.result(await api.request("GET", path))
+      guard TNJSON.equal(latest, metadata) else { throw DeckError.conflict }
       _ = try await api.request("PUT", path, body: TNJSON.data(["description": description]))
       await load()
     } catch { self.error = error.localizedDescription }
   }
   private func saveItem() async {
+    guard !busy else { return }
     do {
-      guard let raw = itemText.data(using: .utf8),
+      let raw = advanced ? itemText.data(using: .utf8) : try TNJSON.data(entryFields())
+      guard api.allowWrites, let raw,
         let object = try JSONSerialization.jsonObject(with: raw) as? [String: Any],
         let redirect = object["redirect"] as? [String: Any],
         let source = redirect["source_url"] as? String, !source.isEmpty,
         let target = redirect["target_url"] as? String,
-        URL(string: target)?.scheme?.hasPrefix("http") == true
+        let url = URLComponents(string: target), ["http", "https"].contains(url.scheme ?? ""),
+        url.host?.isEmpty == false,
+        [301, 302, 307, 308].contains(redirect["status_code"] as? Int ?? 301)
       else { throw TNError(message: t("重定向 URL 无效", "Invalid redirect URLs")) }
       var next = rows
       if let editor { next[editor] = object } else { next.append(object) }

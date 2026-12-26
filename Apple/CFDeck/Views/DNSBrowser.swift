@@ -59,7 +59,10 @@ struct DNSBrowser: View {
     return layout {
       HStack {
         Image(systemName: "magnifyingglass").foregroundStyle(.secondary)
-        TextField(text("搜索名称或内容", "Search name or content"), text: $search)
+        VStack(alignment: .leading, spacing: 5) {
+          Text(text("搜索名称或内容", "Search name or content")).font(.caption).foregroundStyle(.secondary)
+          TextField(text("搜索名称或内容", "Search name or content"), text: $search)
+        }
           .textFieldStyle(.plain)
           .textInputAutocapitalization(.never).autocorrectionDisabled().submitLabel(.search)
           .accessibilityIdentifier("dnsSearch").onSubmit { Task { await load() } }
@@ -367,7 +370,13 @@ struct DNSBrowser: View {
       let response = try JSONDecoder().decode(
         DNSEnvelope<[T]>.self, from: await api.request("GET", path, query: q))
       values += response.result
-      if response.result.isEmpty || page >= (response.result_info?.total_pages ?? page) {
+      let info = response.result_info
+      let pageSize = info?.per_page ?? (path == "/zones" ? 50 : 100)
+      if response.result.isEmpty || info?.total_pages.map({ page >= $0 }) == true
+        || info?.total_count.map({ page * max(1, pageSize) >= $0 }) == true
+        || (info?.total_pages == nil && info?.total_count == nil
+          && response.result.count < pageSize)
+      {
         return values
       }
       page += 1
@@ -474,31 +483,63 @@ struct DNSEditor: View {
         Picker(t("类型", "Type"), selection: $type) {
           ForEach(DNSRules.types, id: \.self) { Text($0).tag($0) }
         }.disabled(original != nil)
-        TextField(t("名称，如 @、blog 或完整域名", "Name, such as @, blog or a full domain"), text: $name)
+        VStack(alignment: .leading, spacing: 5) {
+          Text(t("名称，如 @、blog 或完整域名", "Name, such as @, blog or a full domain")).font(.caption).foregroundStyle(.secondary)
+          TextField(t("名称，如 @、blog 或完整域名", "Name, such as @, blog or a full domain"), text: $name)
+        }
           .textInputAutocapitalization(.never).autocorrectionDisabled()
         if let expanded = try? DNSRules.owner(name, zone: zone.name) {
           Text(expanded).font(.caption.monospaced()).foregroundStyle(.secondary)
         }
-        if ["CAA", "SRV", "HTTPS", "SVCB"].contains(type) {
+        if DNSRules.structuredTypes.contains(type) {
           Text(t("记录 data JSON", "Record data JSON")).font(.caption)
-          TextEditor(text: $structured).font(.body.monospaced()).frame(minHeight: 120)
+          TextEditor(text: $structured).font(.body.monospaced()).frame(minHeight: 180)
+            .textInputAutocapitalization(.never).autocorrectionDisabled()
+          Text(
+            DNSRules.dataGuide(
+              type: type, english: locale.language.languageCode?.identifier == "en")
+          )
+          .font(.footnote).foregroundStyle(.secondary)
+          Link(
+            t("Cloudflare 字段说明", "Cloudflare field reference"),
+            destination: URL(
+              string: "https://developers.cloudflare.com/api/dns/records/methods/create/")!
+          )
+          .font(.footnote)
         } else {
-          TextField(t("内容", "Content"), text: $content, axis: .vertical).accessibilityIdentifier(
+          VStack(alignment: .leading, spacing: 5) {
+            Text(t("内容", "Content")).font(.caption).foregroundStyle(.secondary)
+            TextField(t("内容", "Content"), text: $content, axis: .vertical)
+          }.accessibilityIdentifier(
             "recordContent"
           ).textInputAutocapitalization(.never).autocorrectionDisabled()
         }
-        TextField("TTL", value: $ttl, format: .number)
+        VStack(alignment: .leading, spacing: 5) {
+          Text("TTL").font(.caption).foregroundStyle(.secondary)
+          TextField("TTL", value: $ttl, format: .number)
+        }
         Text(t("1 为自动，其他值为秒", "1 means automatic, other values are seconds")).font(.caption)
           .foregroundStyle(.secondary)
         if ["A", "AAAA", "CNAME"].contains(type) {
           Toggle(t("Cloudflare 代理", "Cloudflare proxy"), isOn: $proxy)
         }
-        if type == "MX" { TextField(t("优先级", "Priority"), value: $priority, format: .number) }
+        if type == "MX" || type == "URI" {
+          VStack(alignment: .leading, spacing: 5) {
+            Text(t("优先级", "Priority")).font(.caption).foregroundStyle(.secondary)
+            TextField(t("优先级", "Priority"), value: $priority, format: .number)
+          }
+        }
       }
       Section(t("备注与标签", "Comment and tags")) {
-        TextField(t("备注", "Comment"), text: $comment, axis: .vertical)
-        TextField(
+        VStack(alignment: .leading, spacing: 5) {
+          Text(t("备注", "Comment")).font(.caption).foregroundStyle(.secondary)
+          TextField(t("备注", "Comment"), text: $comment, axis: .vertical)
+        }
+        VStack(alignment: .leading, spacing: 5) {
+          Text(t("标签，每行一个 name:value", "Tags, one name:value per line")).font(.caption).foregroundStyle(.secondary)
+          TextField(
           t("标签，每行一个 name:value", "Tags, one name:value per line"), text: $tags, axis: .vertical)
+        }
       }
       if let error { Text(error).foregroundStyle(.red) }
     }.navigationTitle(
@@ -514,6 +555,11 @@ struct DNSEditor: View {
       }
     }
     .interactiveDismissDisabled(busy)
+    .onChange(of: type) { _, next in
+      guard original == nil else { return }
+      structured = DNSRules.dataTemplate(type: next)
+      if !["A", "AAAA", "CNAME"].contains(next) { proxy = false }
+    }
     .onAppear {
       guard let original else { return }
       type = original.type

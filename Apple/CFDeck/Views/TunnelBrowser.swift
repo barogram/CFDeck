@@ -64,6 +64,9 @@ struct TunnelBrowser: View {
             api: api, path: base + "/teamnet/routes", title: t("私网路由", "Private routes"),
             kind: "route")
         }
+        NavigationLink(t("私有主机名路由", "Private hostname routes")) {
+          HostnameRoutes(api: api)
+        }
         NavigationLink(t("虚拟网络", "Virtual networks")) {
           TNCollection(
             api: api, path: base + "/teamnet/virtual_networks",
@@ -90,7 +93,9 @@ struct TunnelBrowser: View {
         }
       }
     }.navigationTitle(t("Cloudflare Tunnel", "Cloudflare Tunnel"))
-      .navigationSubtitle(t("连接、主机名与私网路由", "Connections, hostnames and routes")).searchable(text: $query)
+      .navigationSubtitle(t("连接、主机名与私网路由", "Connections, hostnames and routes")).searchable(
+        text: $query
+      )
       .refreshable { await load() }.task { await load() }
       .toolbar {
         WriteButton(api: api, title: t("添加隧道…", "Add tunnel…"), resume: true) {
@@ -135,6 +140,7 @@ struct TunnelBrowser: View {
 func tnList(_ api: API, path: String, query: [String: String] = [:]) async throws -> [TNItem] {
   var items: [TNItem] = []
   var page = 1
+  var seen = Set<String>()
   while true {
     var q = query
     q["page"] = String(page)
@@ -143,9 +149,23 @@ func tnList(_ api: API, path: String, query: [String: String] = [:]) async throw
     guard let rows = root["result"] as? [[String: Any]] else {
       throw TNError(message: "Invalid list response")
     }
-    items += rows.compactMap { row in (row["id"] as? String).map { TNItem(id: $0, value: row) } }
-    let total = (root["result_info"] as? [String: Any])?["total_pages"] as? Int ?? page
-    if rows.isEmpty || page >= total { return items }
+    let next = rows.compactMap { row in (row["id"] as? String).map { TNItem(id: $0, value: row) } }
+    guard next.count == rows.count, next.allSatisfy({ seen.insert($0.id).inserted }) else {
+      throw DeckError(
+        "分页响应重复或缺少资源 ID，请刷新",
+        "Pagination repeated or returned a resource without an ID. Refresh and try again.")
+    }
+    items += next
+    let info = root["result_info"] as? [String: Any] ?? [:]
+    let size = info["per_page"] as? Int ?? (path == "/zones" ? 50 : 100)
+    let pages = info["total_pages"] as? Int
+    let count = info["total_count"] as? Int
+    if rows.isEmpty || pages.map({ page >= $0 }) == true
+      || count.map({ page * max(1, size) >= $0 }) == true
+      || (pages == nil && count == nil && rows.count < size)
+    {
+      return items
+    }
     page += 1
   }
 }
@@ -178,7 +198,10 @@ struct TNDetail: View {
       Section(t("隧道", "Tunnel")) {
         LabeledContent("ID", value: tunnel.id).font(.caption.monospaced()).textSelection(.enabled)
         LabeledContent(t("状态", "Status"), value: current["status"] as? String ?? "")
-        TextField(t("名称", "Name"), text: $name)
+        VStack(alignment: .leading, spacing: 5) {
+          Text(t("名称", "Name")).font(.caption).foregroundStyle(.secondary)
+          TextField(t("名称", "Name"), text: $name)
+        }
         WriteButton(api: api, title: t("保存名称", "Save name"), icon: "checkmark") {
           Task { await rename() }
         }.disabled(busy || current.isEmpty)
@@ -276,6 +299,10 @@ struct TNDetail: View {
         throw TNError(message: t("名称已被修改，请刷新", "Name changed. Refresh first"))
       }
       _ = try await api.request("PATCH", path, body: TNJSON.data(["name": name]))
+      let saved = try TNJSON.result(await api.request("GET", path))
+      guard saved["id"] as? String == tunnel.id, saved["name"] as? String == name else {
+        throw DeckError("名称已提交，请刷新核对", "Name submitted. Refresh to verify.")
+      }
       await load()
     } catch { self.error = error.localizedDescription }
   }
@@ -416,20 +443,32 @@ struct TNConfiguration: View {
           )
         ).font(.caption)
         ForEach($mappings) { $mapping in
-          TextField(t("公网主机名", "Public hostname"), text: $mapping.hostname)
+          VStack(alignment: .leading, spacing: 5) {
+            Text(t("公网主机名", "Public hostname")).font(.caption).foregroundStyle(.secondary)
+            TextField(t("公网主机名", "Public hostname"), text: $mapping.hostname)
+          }
             .textInputAutocapitalization(.never).autocorrectionDisabled()
-          TextField(
+          VStack(alignment: .leading, spacing: 5) {
+            Text(t("服务，如 http://localhost:8080", "Service, such as http://localhost:8080")).font(.caption).foregroundStyle(.secondary)
+            TextField(
             t("服务，如 http://localhost:8080", "Service, such as http://localhost:8080"),
             text: $mapping.service
-          ).textInputAutocapitalization(.never).autocorrectionDisabled()
-          TextField(t("路径正则（选填）", "Path expression (optional)"), text: $mapping.path)
+          )
+          }.textInputAutocapitalization(.never).autocorrectionDisabled()
+          VStack(alignment: .leading, spacing: 5) {
+            Text(t("路径正则（选填）", "Path expression (optional)")).font(.caption).foregroundStyle(.secondary)
+            TextField(t("路径正则（选填）", "Path expression (optional)"), text: $mapping.path)
+          }
             .autocorrectionDisabled()
         }.onDelete { mappings.remove(atOffsets: $0) }
         WriteButton(api: api, title: t("添加主机名…", "Add hostname…"), resume: true) {
           mappings.append(
             TNIngressDraft(hostname: "", service: "http://localhost:8080", path: "", original: [:]))
         }.disabled(original == nil || saving)
-        TextField(t("兜底服务", "Catch-all service"), text: $fallback).textInputAutocapitalization(
+        VStack(alignment: .leading, spacing: 5) {
+          Text(t("兜底服务", "Catch-all service")).font(.caption).foregroundStyle(.secondary)
+          TextField(t("兜底服务", "Catch-all service"), text: $fallback)
+        }.textInputAutocapitalization(
           .never)
         Toggle(t("高级 JSON", "Advanced JSON"), isOn: $advanced)
           .onChange(of: advanced) { _, enabled in
@@ -589,11 +628,15 @@ struct TNCollection: View {
     do {
       guard api.allowWrites else { throw TNError(message: "Read only") }
       let latest = try TNJSON.result(await api.request("GET", path + "/" + row.id))
-      guard TNJSON.equal(latest, row.value) else {
+      guard
+        TunnelRevision.matches(
+          try JSON(data: TNJSON.data(latest)), try JSON(data: TNJSON.data(row.value)),
+          network: kind == "network")
+      else {
         throw TNError(message: t("资源已变化，请刷新", "Resource changed. Refresh first"))
       }
       if kind == "network" {
-        guard row.value["is_default_network"] as? Bool != true else {
+        guard latest["is_default_network"] as? Bool != true else {
           throw TNError(message: t("不能删除默认网络", "Cannot delete the default network"))
         }
         let base = path.replacingOccurrences(of: "/virtual_networks", with: "/routes")
@@ -622,9 +665,11 @@ struct TNObjectEditor: View {
   @State private var destination = ""
   @State private var networkID = ""
   @State private var isDefault = false
+  @State private var snapshot: [String: Any]?
   @State private var advanced = false
   @State private var error: String?
   @State private var busy = false
+  @State private var submitted = false
   private func t(_ zh: String, _ en: String) -> String {
     locale.language.languageCode?.identifier == "en" ? en : zh
   }
@@ -637,17 +682,32 @@ struct TNObjectEditor: View {
     Form {
       ReadOnlyNotice(api: api)
       if kind == "network" {
-        TextField(t("网络名称", "Network name"), text: $fieldName)
+        VStack(alignment: .leading, spacing: 5) {
+          Text(t("网络名称", "Network name")).font(.caption).foregroundStyle(.secondary)
+          TextField(t("网络名称", "Network name"), text: $fieldName)
+        }
         Toggle(t("设为默认网络", "Set as default network"), isOn: $isDefault)
       } else {
-        TextField(t("网段，如 10.0.0.0/24", "Network, such as 10.0.0.0/24"), text: $fieldName)
+        VStack(alignment: .leading, spacing: 5) {
+          Text(t("网段，如 10.0.0.0/24", "Network, such as 10.0.0.0/24")).font(.caption).foregroundStyle(.secondary)
+          TextField(t("网段，如 10.0.0.0/24", "Network, such as 10.0.0.0/24"), text: $fieldName)
+        }
           .textInputAutocapitalization(.never).autocorrectionDisabled()
-        TextField(t("目标隧道 ID", "Destination tunnel ID"), text: $destination)
+        VStack(alignment: .leading, spacing: 5) {
+          Text(t("目标隧道 ID", "Destination tunnel ID")).font(.caption).foregroundStyle(.secondary)
+          TextField(t("目标隧道 ID", "Destination tunnel ID"), text: $destination)
+        }
           .textInputAutocapitalization(.never).autocorrectionDisabled()
-        TextField(t("虚拟网络 ID（选填）", "Virtual network ID (optional)"), text: $networkID)
+        VStack(alignment: .leading, spacing: 5) {
+          Text(t("虚拟网络 ID（选填）", "Virtual network ID (optional)")).font(.caption).foregroundStyle(.secondary)
+          TextField(t("虚拟网络 ID（选填）", "Virtual network ID (optional)"), text: $networkID)
+        }
           .textInputAutocapitalization(.never).autocorrectionDisabled()
       }
-      TextField(t("备注", "Comment"), text: $fieldComment, axis: .vertical)
+      VStack(alignment: .leading, spacing: 5) {
+        Text(t("备注", "Comment")).font(.caption).foregroundStyle(.secondary)
+        TextField(t("备注", "Comment"), text: $fieldComment, axis: .vertical)
+      }
       Toggle(t("高级 JSON", "Advanced JSON"), isOn: $advanced)
         .onChange(of: advanced) { _, new in if new { value = TNJSON.pretty(fields()) } }
       if advanced {
@@ -659,23 +719,29 @@ struct TNObjectEditor: View {
       .toolbar {
         ToolbarItem(placement: .cancellationAction) { Button(t("取消", "Cancel")) { dismiss() } }
         ToolbarItem(placement: .confirmationAction) {
-          Button(t("保存", "Save")) { Task { await save() } }.disabled(busy || !api.allowWrites)
+          Button(t("保存", "Save")) { Task { await save() } }.disabled(busy || submitted || !api.allowWrites)
         }
-      }.onAppear {
-        if let original {
-          value = TNJSON.pretty(original.value.filter { keys.contains($0.key) })
-          fieldName = original.value[kind == "network" ? "name" : "network"] as? String ?? ""
-          fieldComment = original.value["comment"] as? String ?? ""
-          destination = original.value["tunnel_id"] as? String ?? ""
-          networkID = original.value["virtual_network_id"] as? String ?? ""
-          isDefault = original.value["is_default_network"] as? Bool ?? false
-        } else {
-          value =
-            kind == "network"
-            ? "{\"name\":\"\",\"comment\":\"\",\"is_default_network\":false}"
-            : "{\"network\":\"\",\"tunnel_id\":\"\",\"comment\":\"\"}"
-        }
-      }
+      }.task { await load() }
+  }
+  private func load() async {
+    guard let original else { return }
+    busy = true
+    defer { busy = false }
+    do {
+      let latest = try TNJSON.result(await api.request("GET", path + "/" + original.id.segment))
+      guard
+        TunnelRevision.matches(
+          try JSON(data: TNJSON.data(latest)), try JSON(data: TNJSON.data(original.value)),
+          network: kind == "network")
+      else { throw DeckError.conflict }
+      snapshot = latest
+      value = TNJSON.pretty(latest.filter { keys.contains($0.key) })
+      fieldName = latest[kind == "network" ? "name" : "network"] as? String ?? ""
+      fieldComment = latest["comment"] as? String ?? ""
+      destination = latest["tunnel_id"] as? String ?? ""
+      networkID = latest["virtual_network_id"] as? String ?? ""
+      isDefault = latest["is_default_network"] as? Bool ?? false
+    } catch { self.error = error.localizedDescription }
   }
   private func fields() -> [String: Any] {
     var object: [String: Any] = ["comment": fieldComment]
@@ -685,7 +751,7 @@ struct TNObjectEditor: View {
     } else {
       object["network"] = fieldName
       object["tunnel_id"] = destination
-      if !networkID.isEmpty { object["virtual_network_id"] = networkID }
+      object["virtual_network_id"] = networkID
     }
     return object
   }
@@ -698,15 +764,18 @@ struct TNObjectEditor: View {
         let object = try JSONSerialization.jsonObject(with: raw) as? [String: Any],
         Set(object.keys).isSubset(of: Set(keys))
       else { throw TNError(message: "Invalid input") }
-      if let original {
-        let latest = try TNJSON.result(await api.request("GET", path + "/" + original.id))
-        guard TNJSON.equal(latest, original.value) else {
-          throw TNError(message: t("资源已变化，请刷新", "Resource changed. Refresh first"))
-        }
+      if original != nil && snapshot == nil {
+        throw DeckError("请重新打开资源后保存", "Reopen this resource before saving.")
       }
-      _ = try await api.request(
-        original == nil ? "POST" : "PATCH", path + (original.map { "/" + $0.id } ?? ""), body: raw)
+      let expected = try snapshot.map { try JSON(data: TNJSON.data($0)) }
+      let (_, verified) = try await TunnelObjectChange.save(
+        api: api, path: path, network: kind == "network", original: expected,
+        input: JSON(data: raw))
+      submitted = true
       changed()
+      guard verified else {
+        throw DeckError("变更已提交，请刷新核对后再编辑", "Change submitted. Refresh to verify before editing again.")
+      }
       dismiss()
     } catch { self.error = error.localizedDescription }
   }
@@ -727,11 +796,14 @@ struct TNDNSBinding: View {
   var body: some View {
     Form {
       ReadOnlyNotice(api: api)
-      Picker(t("DNS 区域", "DNS zone"), selection: $zoneID) {
-        Text(t("选择区域", "Select zone")).tag("")
+      Picker(t("域名", "Domain"), selection: $zoneID) {
+        Text(t("选择域名", "Choose domain")).tag("")
         ForEach(zones) { Text($0.name).tag($0.id) }
       }
-      TextField(t("主机名", "Hostname"), text: $hostname).textInputAutocapitalization(.never)
+      VStack(alignment: .leading, spacing: 5) {
+        Text(t("主机名", "Hostname")).font(.caption).foregroundStyle(.secondary)
+        TextField(t("主机名", "Hostname"), text: $hostname)
+      }.textInputAutocapitalization(.never)
         .autocorrectionDisabled()
       Text(tunnelID + ".cfargotunnel.com").font(.caption.monospaced()).textSelection(.enabled)
       Text(

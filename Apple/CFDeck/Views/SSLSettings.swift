@@ -15,6 +15,8 @@ struct SSLSettings: View {
   @State private var proposal: SSLProposal?
   @State private var detail: String?
   @State private var creatingOrigin = false
+  @State private var revocation: JSON?
+  @State private var confirmation = ""
   private var root: String { "/zones/\(zone.id)" }
   private func text(_ zh: String, _ en: String) -> String {
     locale.identifier.hasPrefix("en") ? en : zh
@@ -105,6 +107,8 @@ struct SSLSettings: View {
         }.disabled(busy)
         ForEach(Array(origin.enumerated()), id: \.offset) { _, item in
           certificate(item, origin: true)
+            .swipeActions { revokeButton(item) }
+            .contextMenu { revokeButton(item) }
         }
         if origin.isEmpty {
           Text(text("当前页没有可用证书", "No certificates available on this page")).foregroundStyle(
@@ -132,6 +136,25 @@ struct SSLSettings: View {
       }
       .task { await load() }.refreshable { await load() }
       .overlay { if busy { ProgressView() } }
+      .alert(
+        text("吊销源站证书？", "Revoke origin certificate?"),
+        isPresented: Binding(
+          get: { revocation != nil }, set: { if !$0 { revocation = nil } }
+        )
+      ) {
+        TextField(zone.name, text: $confirmation).autocorrectionDisabled()
+          .textInputAutocapitalization(.never)
+        Button(text("取消", "Cancel"), role: .cancel) { revocation = nil }
+        Button(text("吊销", "Revoke"), role: .destructive) {
+          if let certificate = revocation { Task { await revoke(certificate) } }
+        }.disabled(confirmation.trimmed.lowercased() != zone.name.lowercased())
+      } message: {
+        Text(
+          text(
+            "吊销无法撤回，使用此证书的源站可能中断 HTTPS。输入当前域名以确认\n",
+            "Revocation cannot be undone and may interrupt HTTPS at origins using this certificate. Type the domain to confirm\n"
+          ) + zone.name)
+      }
       .sheet(isPresented: $creatingOrigin) {
         OriginCertificateView(api: api, zone: zone) { await load() }
       }
@@ -150,6 +173,31 @@ struct SSLSettings: View {
         }
       }
   }
+  @ViewBuilder private func revokeButton(_ item: [String: Any]) -> some View {
+    if item["revoked_at"] == nil || item["revoked_at"] is NSNull {
+      Button(text("吊销证书…", "Revoke certificate…"), systemImage: "xmark.seal", role: .destructive) {
+        do {
+          revocation = try JSON(data: JSONSerialization.data(withJSONObject: item))
+          confirmation = ""
+        } catch { errors.append(error.localizedDescription) }
+      }.disabled(busy || !api.allowWrites)
+    }
+  }
+  @MainActor private func revoke(_ certificate: JSON) async {
+    guard !busy else { return }
+    busy = true
+    do {
+      try await OriginRevocation(original: certificate, zone: zone).revoke(
+        api: api, confirmation: confirmation)
+      revocation = nil
+      busy = false
+      await load()
+    } catch {
+      revocation = nil
+      busy = false
+      errors.append(error.localizedDescription)
+    }
+  }
   private func modeName(_ value: String) -> String {
     switch value {
     case "off": return text("关闭", "Off")
@@ -164,7 +212,7 @@ struct SSLSettings: View {
       let allowed = item.filter {
         [
           "id", "type", "status", "hosts", "hostnames", "certificate_authority", "certificates",
-          "expires_on", "request_type",
+          "expires_on", "request_type", "certificate", "revoked_at",
         ].contains($0.key)
       }
       detail =
@@ -176,7 +224,11 @@ struct SSLSettings: View {
       VStack(alignment: .leading, spacing: 5) {
         Text((item[origin ? "hostnames" : "hosts"] as? [String] ?? []).joined(separator: ", "))
           .foregroundStyle(.primary)
-        Text(item["status"] as? String ?? item["request_type"] as? String ?? "—").font(.caption)
+        Text(
+          item["revoked_at"] is String
+            ? text("已吊销", "Revoked")
+            : item["status"] as? String ?? item["request_type"] as? String ?? "—"
+        ).font(.caption)
           .foregroundStyle(.secondary)
         if let date = item["expires_on"] as? String { Text(date).font(.caption.monospaced()) }
       }

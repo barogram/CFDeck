@@ -15,6 +15,7 @@ struct AccessBrowser: View {
           api: api, path: "/accounts/\(accountID)/access/apps", kind: "app",
           title: t("自托管应用", "Self-hosted applications"))
       }
+      NavigationLink(t("服务令牌", "Service tokens")) { AccessServiceTokens(api: api) }
       NavigationLink(t("可复用策略", "Reusable policies")) {
         ACCollection(
           api: api, path: "/accounts/\(accountID)/access/policies", kind: "reusable",
@@ -47,7 +48,7 @@ struct ACCollection: View {
       ForEach(rows) { row in
         NavigationLink {
           if kind == "app" {
-            ACAppDetail(api: api, path: path + "/" + row.id, app: row)
+            ACAppDetail(api: api, path: path + "/" + row.id, app: row) { Task { await load() } }
           } else {
             ACEditor(api: api, path: path, kind: kind, original: row) { Task { await load() } }
           }
@@ -132,6 +133,9 @@ struct ACAppDetail: View {
   let api: API
   let path: String
   let app: TNItem
+  let changed: () -> Void
+  @State private var current: TNItem?
+  @State private var error: String?
   @Environment(\.locale) private var locale
   @State private var editing = false
   @State private var links = false
@@ -150,16 +154,28 @@ struct ACAppDetail: View {
           api: api, path: path + "/policies", kind: "scoped",
           title: t("应用专用策略", "Application policies"))
       }
-    }.navigationTitle(app.name)
-      .sheet(isPresented: $editing) {
+      if let error { Text(error).foregroundStyle(.orange) }
+    }.navigationTitle((current ?? app).name)
+      .task { await refresh() }
+      .sheet(isPresented: $editing, onDismiss: { Task { await refresh() } }) {
         NavigationStack {
           ACEditor(
             api: api, path: String(path.prefix(upTo: path.lastIndex(of: "/")!)), kind: "app",
-            original: app
-          ) {}
+            original: current ?? app
+          ) { changed() }
         }
       }
-      .sheet(isPresented: $links) { NavigationStack { ACPolicyLinks(api: api, path: path) } }
+      .sheet(isPresented: $links, onDismiss: { Task { await refresh(); changed() } }) {
+        NavigationStack { ACPolicyLinks(api: api, path: path) }
+      }
+  }
+  private func refresh() async {
+    do {
+      let saved = try TNJSON.result(await api.request("GET", path))
+      guard saved["id"] as? String == app.id else { throw DeckError.conflict }
+      current = TNItem(id: app.id, value: saved)
+      error = nil
+    } catch { self.error = error.localizedDescription }
   }
 }
 struct ACEditor: View {
@@ -184,6 +200,7 @@ struct ACEditor: View {
   @State private var advanced = false
   @State private var json = "{}"
   @State private var busy = false
+  @State private var submitted = false
   @State private var error: String?
   @State private var confirm = false
   private func t(_ zh: String, _ en: String) -> String {
@@ -192,24 +209,40 @@ struct ACEditor: View {
   var body: some View {
     Form {
       ReadOnlyNotice(api: api)
-      TextField(t("名称", "Name"), text: $name)
+      VStack(alignment: .leading, spacing: 5) {
+        Text(kind == "app" ? t("应用名称", "Application name") : t("策略名称", "Policy name")).font(.caption).foregroundStyle(.secondary)
+        TextField(
+        kind == "app" ? t("应用名称", "Application name") : t("策略名称", "Policy name"), text: $name)
+      }
       if kind == "app" {
-        TextField(t("公网域名", "Public hostname"), text: $hostname).textInputAutocapitalization(.never)
+        VStack(alignment: .leading, spacing: 5) {
+          Text(t("公网域名", "Public hostname")).font(.caption).foregroundStyle(.secondary)
+          TextField(t("公网域名", "Public hostname"), text: $hostname)
+        }.textInputAutocapitalization(.never)
           .autocorrectionDisabled()
-        TextField(t("会话时长，如 24h", "Session duration, such as 24h"), text: $session)
+        VStack(alignment: .leading, spacing: 5) {
+          Text(t("会话时长，如 24h", "Session duration, such as 24h")).font(.caption).foregroundStyle(.secondary)
+          TextField(t("会话时长，如 24h", "Session duration, such as 24h"), text: $session)
+        }
       } else {
         Picker(t("决策", "Decision"), selection: $decision) {
           Text(t("允许", "Allow")).tag("allow")
           Text(t("拒绝", "Deny")).tag("deny")
           Text(t("绕过", "Bypass")).tag("bypass")
-          Text("Service Auth").tag("non_identity")
+          Text(t("服务令牌认证", "Service authentication")).tag("non_identity")
         }
         if kind == "scoped" {
-          TextField(
+          VStack(alignment: .leading, spacing: 5) {
+            Text(t("优先级（正整数）", "Precedence (positive integer)")).font(.caption).foregroundStyle(.secondary)
+            TextField(
             t("优先级（正整数）", "Precedence (positive integer)"), value: $precedence, format: .number)
+          }
         }
         Section(t("允许条件", "Include conditions")) {
-          TextField(t("邮箱地址", "Email address"), text: $email).textInputAutocapitalization(.never)
+          VStack(alignment: .leading, spacing: 5) {
+            Text(t("邮箱地址", "Email address")).font(.caption).foregroundStyle(.secondary)
+            TextField(t("邮箱地址", "Email address"), text: $email)
+          }.textInputAutocapitalization(.never)
             .autocorrectionDisabled()
           Button(t("添加邮箱条件", "Add email condition")) {
             do {
@@ -225,11 +258,11 @@ struct ACEditor: View {
           Text(includes).font(.caption.monospaced()).textSelection(.enabled)
         }
         DisclosureGroup(t("其他条件 JSON", "Other condition JSON")) {
-          Text("include").font(.caption)
+          Text(t("符合任一条件（include）", "Include any condition")).font(.caption)
           TextEditor(text: $includes).font(.caption.monospaced()).frame(minHeight: 100)
-          Text("exclude").font(.caption)
+          Text(t("排除条件（exclude）", "Exclude conditions")).font(.caption)
           TextEditor(text: $excludes).font(.caption.monospaced()).frame(minHeight: 90)
-          Text("require").font(.caption)
+          Text(t("必须满足（require）", "Require all conditions")).font(.caption)
           TextEditor(text: $requires).font(.caption.monospaced()).frame(minHeight: 90)
         }
       }
@@ -251,7 +284,7 @@ struct ACEditor: View {
         }
         ToolbarItem(placement: .confirmationAction) {
           WriteButton(api: api, title: t("保存…", "Save…"), icon: "checkmark") { confirm = true }
-            .disabled(busy)
+            .disabled(busy || submitted)
         }
       }.confirmationDialog(t("保存 Access 更改？", "Save Access changes?"), isPresented: $confirm) {
         Button(t("保存", "Save")) { Task { await save() } }
@@ -386,9 +419,22 @@ struct ACEditor: View {
           }
         }
       }
-      _ = try await api.request(
+      let response = try await api.request(
         original == nil ? "POST" : "PUT", path + (original.map { "/" + $0.id } ?? ""), body: body)
+      submitted = true
+      let saved = try TNJSON.result(response)
       changed()
+      guard let id = saved["id"] as? String, !id.isEmpty else {
+        throw DeckError("变更已提交，请刷新核对", "Change submitted. Refresh to verify.")
+      }
+      do {
+        let current = try await api.json("GET", path + "/" + id.segment)
+        guard AccessReadback.contains(current, expected: try JSON(data: body)) else {
+          throw DeckError.unexpected
+        }
+      } catch {
+        throw DeckError("变更已提交，请刷新核对后再编辑", "Change submitted. Refresh to verify before editing again.")
+      }
       dismiss()
     } catch { self.error = error.localizedDescription }
   }
@@ -498,7 +544,9 @@ struct ACPolicyLinks: View {
       let shared = links.filter { $0.value["reusable"] as? Bool != false }
       guard scoped.isEmpty || shared.isEmpty else {
         throw TNError(
-          message: "Mixed reusable and app-specific policy order cannot safely be replaced")
+          message: t(
+            "可复用策略与应用专用策略不能混用，请先统一策略类型",
+            "Reusable and application-specific policies cannot be mixed. Use one policy type."))
       }
       body["policies"] = try links.enumerated().map { index, row -> [String: Any] in
         if row.value["reusable"] as? Bool != false {
