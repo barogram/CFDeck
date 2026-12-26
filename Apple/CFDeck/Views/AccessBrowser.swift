@@ -3,6 +3,7 @@ import SwiftUI
 struct AccessBrowser: View {
   let api: API
   let accountID: String
+  @State private var countRevision = 0
   @Environment(\.locale) private var locale
   private func t(_ zh: String, _ en: String) -> String {
     locale.language.languageCode?.identifier == "en" ? en : zh
@@ -10,19 +11,34 @@ struct AccessBrowser: View {
   var body: some View {
     List {
       ReadOnlyNotice(api: api)
-      NavigationLink(t("自托管应用", "Self-hosted applications")) {
+      NavigationLink {
         ACCollection(
           api: api, path: "/accounts/\(accountID)/access/apps", kind: "app",
           title: t("自托管应用", "Self-hosted applications"))
+      } label: {
+        NetworkCountLabel(title: t("自托管应用", "Self-hosted applications"), api: api,
+          collection: .apps, revision: countRevision)
       }
-      NavigationLink(t("服务令牌", "Service tokens")) { AccessServiceTokens(api: api) }
-      NavigationLink(t("可复用策略", "Reusable policies")) {
+      NavigationLink {
+        AccessServiceTokens(api: api)
+      } label: {
+        NetworkCountLabel(title: t("服务令牌", "Service tokens"), api: api,
+          collection: .tokens, revision: countRevision)
+      }
+      NavigationLink {
         ACCollection(
           api: api, path: "/accounts/\(accountID)/access/policies", kind: "reusable",
           title: t("可复用策略", "Reusable policies"))
+      } label: {
+        NetworkCountLabel(title: t("可复用策略", "Reusable policies"), api: api,
+          collection: .policies, revision: countRevision)
       }
     }.navigationTitle("Cloudflare Access")
       .navigationSubtitle(t("应用访问策略", "Application access policies"))
+      .refreshable { countRevision += 1 }
+      .toolbar {
+        Button(t("刷新", "Refresh"), systemImage: "arrow.clockwise") { countRevision += 1 }
+      }
   }
 }
 struct ACCollection: View {
@@ -45,7 +61,7 @@ struct ACCollection: View {
     List {
       ReadOnlyNotice(api: api)
       if let error { Text(error).foregroundStyle(.orange) }
-      if loaded {
+      if loaded && kind != "app" && !rows.isEmpty {
         ListMetricStrip(metrics: [
           (kind == "app" ? t("应用", "Applications") : t("策略", "Policies"), rows.count.formatted()),
         ] + (kind == "app" ? [] : [
@@ -54,28 +70,37 @@ struct ACCollection: View {
         ]))
       }
       ForEach(rows) { row in
-        NavigationLink {
-          if kind == "app" {
-            ACAppDetail(api: api, path: path + "/" + row.id, app: row) { Task { await load() } }
-          } else {
-            ACEditor(api: api, path: path, kind: kind, original: row) { Task { await load() } }
+        HStack {
+          NavigationLink {
+            if kind == "app" {
+              ACAppDetail(api: api, path: path + "/" + row.id, app: row) { Task { await load() } }
+            } else {
+              ACEditor(api: api, path: path, kind: kind, original: row) { Task { await load() } }
+            }
+          } label: {
+            VStack(alignment: .leading) {
+              Text(row.name).font(.headline)
+              if let type = row.value["type"] as? String {
+                let label = type == "self_hosted" ? t("自托管", "Self-hosted") : type
+                let duration = row.value["session_duration"] as? String
+                Text([label, duration.map { t("会话 ", "Session ") + $0 }].compactMap { $0 }.joined(separator: " · "))
+                  .font(.caption).foregroundStyle(.secondary)
+              }
+              if let domain = row.value["domain"] as? String, !domain.isEmpty {
+                Text(domain).font(.caption).foregroundStyle(.secondary).lineLimit(2)
+              }
+              if let decision = row.value["decision"] as? String {
+                let name = ["allow": t("允许", "Allow"), "deny": t("拒绝", "Deny"),
+                  "bypass": t("绕过认证", "Bypass"), "non_identity": t("服务认证", "Service authentication")][decision] ?? decision
+                ListStatus(text: name, color: decision == "deny" ? .orange : .secondary)
+              }
+              if let count = row.value["app_count"] as? Int {
+                Text(t("\(count) 个应用绑定", "\(count) application links"))
+                  .font(.caption).foregroundStyle(.secondary)
+              }
+            }
           }
-        } label: {
-          VStack(alignment: .leading) {
-            Text(row.name).font(.headline)
-            if let domain = row.value["domain"] as? String, !domain.isEmpty {
-              Text(domain).font(.caption).foregroundStyle(.secondary).lineLimit(2)
-            }
-            if let decision = row.value["decision"] as? String {
-              let name = ["allow": t("允许", "Allow"), "deny": t("拒绝", "Deny"),
-                "bypass": t("绕过认证", "Bypass"), "non_identity": t("服务认证", "Service authentication")][decision] ?? decision
-              ListStatus(text: name, color: decision == "deny" ? .orange : .secondary)
-            }
-            if let count = row.value["app_count"] as? Int {
-              Text(t("\(count) 个应用绑定", "\(count) application links"))
-                .font(.caption).foregroundStyle(.secondary)
-            }
-          }
+          if api.allowWrites { RowTrash(name: row.name) { removing = row }.disabled(busy) }
         }.swipeActions {
           Button(t("删除…", "Delete…"), role: .destructive) { removing = row }.disabled(
             !api.allowWrites || busy)

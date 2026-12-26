@@ -50,14 +50,17 @@ final class DiagnosticsTests: XCTestCase {
       let usage: JSON = [
         "totals": [["sum": ["requests": .number(7100), "errors": .number(18)]]],
         "failures": [
-          ["sum": ["errors": .number(8)], "dimensions": ["scriptName": "media"]],
-          ["sum": ["errors": .number(0)], "dimensions": ["scriptName": "blog"]],
+          ["sum": ["errors": .number(8), "requests": .number(120)], "dimensions": ["scriptName": "media"]],
+          ["sum": ["errors": .number(0), "requests": .number(20)], "dimensions": ["scriptName": "blog"]],
         ],
       ]
       let result: JSON = ["data": ["viewer": ["accounts": [usage]]]]
       return (try JSONEncoder().encode(result), 200)
     }
-    let result = try await WorkerActivity.read(api: api, at: Date())
+    let result = try await WorkerActivity.read(api: api, at: Date(), includeScripts: true)
+    XCTAssertEqual(result?.byScript["media"]?.requests, 120)
+    XCTAssertEqual(result?.byScript["blog"]?.errors, 0)
+    XCTAssertNil(result?.byScript["unknown"])
     XCTAssertEqual(result?.errors, 18)
     XCTAssertEqual(result?.requests, 7100)
     XCTAssertEqual(result?.failures.map(\.name), ["media"])

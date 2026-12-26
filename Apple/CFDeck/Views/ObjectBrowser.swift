@@ -125,6 +125,9 @@ struct ObjectBrowser: View {
             } label: {
               Label(text("操作", "Actions"), systemImage: "ellipsis.circle")
             }.labelStyle(.iconOnly).disabled(busy)
+            if credentials.allowWrites {
+              RowTrash(name: object.key) { deleting = object }.disabled(busy)
+            }
           }
           HStack(spacing: 10) {
             VStack(alignment: .leading, spacing: 3) {

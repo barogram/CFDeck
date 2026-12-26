@@ -244,7 +244,7 @@ struct Overview: View {
     .sheet(item: $checking) { site in
       PublicDNSCheck(name: site.name, type: "A", proxy: account.effectiveProxy)
     }
-    .sheet(isPresented: $editing) { AccountEditor(account: account) }
+    .sheet(isPresented: $editing) { AccountEditor(account: account) { editing = false } }
     .task {
       if Date().timeIntervalSince(refreshed ?? .distantPast) > 60 { await refresh() }
     }

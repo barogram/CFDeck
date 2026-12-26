@@ -21,6 +21,7 @@ struct TokenManager: View {
         ConfigureAccount(account: account, feature: owner.product.rawValue)
       }
     }
+    .navigationSubtitle(l.t("权限与有效期", "Permissions and expiry"))
     .navigationTitle(l.t("API 令牌管理", "API token management")).navigationBarTitleDisplayMode(.inline)
   }
 }
@@ -55,7 +56,7 @@ private struct TokenInventory: View {
           configuring = true
         } label: {
           LabeledContent(account.label, value: credential).foregroundStyle(.primary)
-        }
+        }.accessibilityIdentifier("configureTokenAccount")
         ReadOnlyNotice(api: service.api)
       } footer: {
         Text(
@@ -104,24 +105,23 @@ private struct TokenInventory: View {
         }
       }
       ForEach(filtered, id: \.["id"].string) { row in
-        NavigationLink {
-          CloudTokenDetail(account: account, service: service, row: row) {
-            Task { await load() }
+        HStack {
+          NavigationLink {
+            CloudTokenDetail(account: account, service: service, row: row) {
+              Task { await load() }
+            }
+          } label: {
+            tokenLabel(row)
           }
-        } label: {
-          VStack(alignment: .leading, spacing: 5) {
-            Text(row["name"].string).font(.headline)
-            ListStatus(text: tokenStatus(row["status"].string, l),
-              color: row["status"].string == "active" ? .green
-                : row["status"].string == "expired" ? .orange : .secondary)
-            if !row["expires_on"].string.isEmpty {
-              Text(l.t("到期 ", "Expires ") + listDate(row["expires_on"].string, locale: l))
-                .font(.caption).foregroundStyle(.secondary)
-            }
-            if case .array(let policies) = row["policies"] {
-              Text(l.t("\(policies.count) 项授权策略", "\(policies.count) policies"))
-                .font(.caption).foregroundStyle(.secondary)
-            }
+          if service.api.allowWrites && !row["name"].string.isEmpty {
+            ConfirmRowDeletion(name: row["name"].string,
+              resource: l.t("云端令牌（相关服务将失去访问权限）", "Cloud token (clients will lose access)")) { typed in
+              let live = try await service.detail(row["id"].string)
+              guard row["modified_on"] == .null || row["modified_on"] == live["modified_on"]
+              else { throw DeckError.conflict }
+              try await service.revoke(live, confirmation: typed)
+              await load()
+            }.disabled(loading)
           }
         }
       }
@@ -151,12 +151,39 @@ private struct TokenInventory: View {
       }
       .accessibilityIdentifier("createCloudToken").disabled(loading || needsPermission)
     }
-    .sheet(isPresented: $configuring) { AccountEditor(account: account) }
+    .sheet(isPresented: $configuring) { AccountEditor(account: account) { configuring = false } }
     .sheet(isPresented: $creating) {
       CloudTokenEditor(account: account, service: service, original: nil) { Task { await load() } }
     }
     .refreshable { await load() }
     .task { if page == 0 { await load() } }
+  }
+
+  private func tokenLabel(_ row: JSON) -> some View {
+    let state = row["status"].string
+    let name = Text(row["name"].string).font(.headline)
+    let badge = ListStatus(text: tokenStatus(state, l),
+      color: state == "active" ? .green : state == "expired" ? .orange : .secondary)
+    let count: Int?
+    if case .array(let values) = row["policies"] { count = values.count } else { count = nil }
+    let policies = Text(count.map { l.t("\($0) 项授权策略", "\($0) policies") } ?? "—")
+      .font(.caption).foregroundStyle(.secondary)
+    let date = row["expires_on"].string
+    let expiry = Text(date.isEmpty ? "—" : l.t("到期 ", "Expires ") + listDate(date, locale: l))
+      .font(.caption).foregroundStyle(.secondary)
+    return ViewThatFits(in: .horizontal) {
+      HStack(spacing: 12) {
+        name.frame(minWidth: 150, maxWidth: .infinity, alignment: .leading)
+        badge.frame(width: 92, alignment: .leading)
+        policies.frame(width: 112, alignment: .leading)
+        expiry.frame(width: 180, alignment: .trailing)
+      }
+      VStack(alignment: .leading, spacing: 5) {
+        name
+        HStack { badge; policies }
+        if !date.isEmpty { expiry }
+      }
+    }
   }
 
   private func load(next: Bool = false) async {

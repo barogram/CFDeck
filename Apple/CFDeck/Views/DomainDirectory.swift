@@ -36,6 +36,7 @@ struct DomainDirectory: View {
   @State private var loaded = false
   @State private var busy = false
   @State private var adding = false
+  @State private var finding = false
   @State private var revision = 0
   @State private var registeredOnly: Bool
 
@@ -84,7 +85,10 @@ struct DomainDirectory: View {
       if !visible.isEmpty {
         summary(visible)
         Section {
-          ForEach(visible) { entry in
+          // 仅调整展示顺序，避免异步返回改变加载任务的标识。
+          ForEach(mail ? visible.sorted {
+            readings[$0.id]?.routing == .enabled && readings[$1.id]?.routing != .enabled
+          } : visible) { entry in
             HStack(spacing: 14) {
               NavigationLink {
                 detail(entry).onDisappear { invalidate(entry) }
@@ -93,13 +97,28 @@ struct DomainDirectory: View {
                   registrationsLoaded: registrar != nil && !registrationFailed)
               }
               if width == .regular {
-                if entry.site != nil && domains != nil {
+                if domains != nil {
                   Button("DNS") { shortcut = .dns(entry) }
                     .buttonStyle(.borderless).font(.callout)
+                    .disabled(entry.site == nil).opacity(entry.site == nil ? 0 : 1)
+                    .accessibilityHidden(entry.site == nil)
                 }
-                if entry.registration != nil && !registeredOnly && entry.site != nil {
+                if !mail && !registeredOnly && registrar != nil {
                   Button(l.t("续费设置", "Renewal")) { shortcut = .renewal(entry) }
                     .buttonStyle(.borderless).font(.callout).fixedSize()
+                    .disabled(entry.registration == nil || entry.site == nil)
+                    .opacity(entry.registration == nil || entry.site == nil ? 0 : 1)
+                    .accessibilityHidden(entry.registration == nil || entry.site == nil)
+                }
+              }
+              if !mail && !registeredOnly, let domains, domains.allowWrites {
+                if let site = entry.site {
+                  ConfirmRowDeletion(name: entry.name, resource: l.t("站点及其 DNS 配置", "Site and DNS settings")) { typed in
+                    try await Endpoint(.zones, api: domains).remove(site, confirmation: typed)
+                    reload()
+                  }.disabled(busy)
+                } else {
+                  Color.clear.frame(width: 32, height: 1).accessibilityHidden(true)
                 }
               }
             }
@@ -140,6 +159,8 @@ struct DomainDirectory: View {
     }
     .listSectionSpacing(.compact)
     .navigationTitle(mail ? l.t("邮件路由", "Email Routing") : l.t("域名与站点", "Domains & sites"))
+    .navigationSubtitle(mail ? l.t("转发规则与收件地址", "Forwarding rules and destinations")
+      : l.t("DNS、注册与续费", "DNS, registration and renewal"))
     .searchable(text: $query, prompt: l.t("搜索域名", "Search domains"))
     .onChange(of: query) { limit = 25 }
     .toolbar {
@@ -149,6 +170,13 @@ struct DomainDirectory: View {
     .sheet(isPresented: $adding) {
       if let domains {
         ResourceEditor(endpoint: Endpoint(.zones, api: domains), row: nil) { reload() }
+      }
+    }
+    .navigationDestination(isPresented: $finding) {
+      if let registrar {
+        DomainSearchView(api: registrar)
+      } else {
+        ConfigureAccount(account: account, feature: "Registrar")
       }
     }
     .navigationDestination(item: $shortcut) { target in
@@ -181,22 +209,40 @@ struct DomainDirectory: View {
 
   private var actions: some View {
     Section {
-      NavigationLink {
-        if let registrar {
-          DomainSearchView(api: registrar)
-        } else {
-          ConfigureAccount(account: account, feature: "Registrar")
-        }
-      } label: {
-        Label(l.t("查找域名", "Find a domain"), systemImage: "magnifyingglass")
-      }.accessibilityIdentifier("findDomain")
       if registrar != nil && domains != nil {
-        Picker(l.t("范围", "Scope"), selection: $registeredOnly) {
-          Text(l.t("全部域名", "All domains")).tag(false)
-          Text(l.t("在本账户注册", "Registered here")).tag(true)
-        }.pickerStyle(.segmented).onChange(of: registeredOnly) { limit = 25 }
+        ViewThatFits(in: .horizontal) {
+          HStack(spacing: 12) {
+            scope.fixedSize()
+            findDomain
+          }
+          HStack(spacing: 8) {
+            scope
+            findDomain.labelStyle(.iconOnly)
+          }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+      } else {
+        findDomain
       }
     }
+  }
+
+  private var scope: some View {
+    Picker(l.t("范围", "Scope"), selection: $registeredOnly) {
+      Text(l.t("全部域名", "All domains")).tag(false)
+      Text(l.t("在本账户注册", "Registered here")).tag(true)
+    }
+    .pickerStyle(.segmented)
+    .onChange(of: registeredOnly) { limit = 25 }
+  }
+
+  private var findDomain: some View {
+    Button(l.t("查找域名", "Find a domain"), systemImage: "magnifyingglass") {
+      finding = true
+    }
+    .buttonStyle(.bordered)
+    .fixedSize()
+    .accessibilityIdentifier("findDomain")
   }
 
   @ViewBuilder private func detail(_ entry: DomainEntry) -> some View {
@@ -389,7 +435,7 @@ private struct DomainRow: View {
     ViewThatFits(in: .horizontal) {
       if !type.isAccessibilitySize {
         HStack(spacing: 14) {
-          name.frame(minWidth: 165, maxWidth: .infinity, alignment: .leading)
+          name.frame(minWidth: 165, idealWidth: 165, maxWidth: .infinity, alignment: .leading)
           status.frame(width: 115, alignment: .leading)
           if mail {
             rules.frame(width: 160, alignment: .leading)
@@ -397,7 +443,7 @@ private struct DomainRow: View {
           } else {
             count.frame(width: 110, alignment: .leading)
             provider.frame(width: 155, alignment: .leading)
-            expires.frame(minWidth: 145, alignment: .trailing)
+            expires.frame(width: 165, alignment: .trailing)
           }
         }
       }
@@ -459,7 +505,7 @@ private struct DomainRow: View {
   }
   private var provider: some View {
     let unknown = registrationsLoaded
-      ? l.t("本账户未列出", "Not listed in this account")
+      ? l.t("第三方", "Third-party")
       : l.t("注册商未知", "Unknown registrar")
     let title =
       entry.registration != nil
@@ -480,7 +526,7 @@ private struct DomainRow: View {
       Text(l.t(date + " " + label, label + " · " + date))
         .foregroundStyle(renewal.days <= 7 ? Color.red : renewal.days <= 30 ? .orange : .secondary)
     } else {
-      Text(reading == nil ? "…" : l.t("到期日 —", "Expires —")).foregroundStyle(.secondary)
+      Text(reading == nil ? "…" : "—").foregroundStyle(.secondary)
     }
   }
   @ViewBuilder private var rules: some View {

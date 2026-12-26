@@ -4,6 +4,7 @@ struct BulkRedirects: View {
   let api: API
   let accountID: String
   @Environment(\.locale) private var locale
+  @State private var rules: [[String: Any]]?
   @State private var lists: [TNItem] = []
   @State private var name = ""
   @State private var description = ""
@@ -19,23 +20,37 @@ struct BulkRedirects: View {
     List {
       ReadOnlyNotice(api: api)
       if let error { Text(error).foregroundStyle(.orange) }
-      if loaded {
-        ListMetricStrip(metrics: [
-          (t("重定向列表", "Redirect lists"), lists.count.formatted()),
-        ])
-      }
       ForEach(lists) { list in
-        NavigationLink {
-          BRDetail(api: api, accountID: accountID, list: list)
-        } label: {
-          VStack(alignment: .leading) {
-            Text(list.name).font(.headline)
-            if let count = list.value["num_items"] as? Int {
-              Text(t("\(count) 条重定向", "\(count) redirects")).font(.caption).foregroundStyle(.secondary)
-            }
-            if let description = list.value["description"] as? String, !description.isEmpty {
-              Text(description).font(.caption).foregroundStyle(.secondary)
-            }
+        HStack {
+          NavigationLink {
+            BRDetail(api: api, accountID: accountID, list: list)
+          } label: {
+            let state = ruleState(list)
+            ViewThatFits(in: .horizontal) {
+              HStack(spacing: 18) {
+                listName(list).frame(minWidth: 160, maxWidth: .infinity, alignment: .leading)
+                itemCount(list).frame(width: 132, alignment: .leading)
+                modified(list).frame(width: 200, alignment: .leading)
+                ListStatus(text: state.0, color: state.1).frame(width: 112, alignment: .leading)
+              }
+              VStack(alignment: .leading, spacing: 6) {
+                listName(list)
+                HStack { itemCount(list); ListStatus(text: state.0, color: state.1) }
+                modified(list)
+              }
+            }.padding(.vertical, 4)
+          }
+          if api.allowWrites {
+            ConfirmRowDeletion(name: list.name, resource: t("重定向列表", "Redirect list")) { typed in
+              let path = base + "/" + list.id.segment
+              let latest = try TNJSON.result(await api.request("GET", path))
+              guard latest["id"] as? String == list.id, latest["name"] as? String == typed,
+                latest["kind"] as? String == "redirect",
+                latest["modified_on"] as? String == list.value["modified_on"] as? String
+              else { throw DeckError.conflict }
+              try await BRDetail.deleteList(api: api, accountID: accountID, list: list, locale: locale)
+              await load()
+            }.disabled(busy)
           }
         }
       }
@@ -62,12 +77,61 @@ struct BulkRedirects: View {
         Button(t("取消", "Cancel"), role: .cancel) {}
       }
   }
+  private func listName(_ list: TNItem) -> some View {
+    VStack(alignment: .leading) {
+      Text(list.name).font(.headline)
+      if let note = list.value["description"] as? String, !note.isEmpty {
+        Text(note).font(.caption).foregroundStyle(.secondary).lineLimit(2)
+      }
+    }
+  }
+
+  private func itemCount(_ list: TNItem) -> some View {
+    let count = (list.value["num_items"] as? Int)?.formatted() ?? "—"
+    return Text(t("\(count) 条重定向", "\(count) redirects")).font(.caption.monospacedDigit())
+  }
+
+  private func modified(_ list: TNItem) -> some View {
+    let stamp = list.value["modified_on"] as? String ?? "—"
+    return Text(t("更新于 ", "Updated ") + listDate(stamp, locale: locale))
+      .font(.caption.monospacedDigit()).foregroundStyle(.secondary)
+  }
+
+  private func ruleState(_ list: TNItem) -> (String, Color) {
+    let matches = rules?.filter {
+      let parameters = $0["action_parameters"] as? [String: Any]
+      return (parameters?["from_list"] as? [String: Any])?["name"] as? String == list.name
+    } ?? []
+    if matches.contains(where: { $0["enabled"] as? Bool == true }) {
+      return (t("规则已启用", "Rule enabled"), .green)
+    }
+    if !matches.isEmpty && matches.allSatisfy({ $0["enabled"] as? Bool == false }) {
+      return (t("规则已暂停", "Rule paused"), .orange)
+    }
+    if let refs = list.value["num_referencing_filters"] as? Int {
+      return refs == 0 ? (t("未关联规则", "No linked rule"), .secondary)
+        : (t("已引用", "Referenced"), .blue)
+    }
+    return (t("状态未知", "Unknown"), .secondary)
+  }
+
   private func load() async {
     guard !busy else { return }
     busy = true
     defer { busy = false }
     do {
       lists = try await tnList(api, path: base).filter { $0.value["kind"] as? String == "redirect" }
+      rules = nil
+      if !lists.isEmpty {
+        do {
+          let data = try await api.request("GET", "/accounts/\(accountID)/rulesets/phases/http_request_redirect/entrypoint")
+          rules = try TNJSON.result(data)["rules"] as? [[String: Any]]
+        } catch {
+          // 仅有列表读取权限时仍展示引用情况，不能据此推断规则已启用。
+          if Task.isCancelled { return }
+          rules = nil
+        }
+      }
       loaded = true
       error = nil
     } catch { self.error = error.localizedDescription }
@@ -290,6 +354,9 @@ struct BRDetail: View {
     }
   }
   private func entrypoint() async throws -> [String: Any]? {
+    try await Self.entrypoint(api: api, base: base)
+  }
+  private static func entrypoint(api: API, base: String) async throws -> [String: Any]? {
     do {
       return try TNJSON.result(
         await api.request("GET", base + "/rulesets/phases/http_request_redirect/entrypoint"))
@@ -407,18 +474,23 @@ struct BRDetail: View {
     }
     throw TNError(message: "Operation is still pending. Refresh before retrying")
   }
-  private func removeList() async {
-    do {
+  static func deleteList(api: API, accountID: String, list: TNItem, locale: Locale) async throws {
+      let base = "/accounts/" + accountID
+      let path = base + "/rules/lists/" + list.id.segment
       guard api.allowWrites else { throw TNError(message: "Read only") }
-      let set = try await entrypoint()
+      let set = try await entrypoint(api: api, base: base)
       let rules = set?["rules"] as? [[String: Any]] ?? []
       guard
         !rules.contains(where: {
           (($0["action_parameters"] as? [String: Any])?["from_list"] as? [String: Any])?["name"]
             as? String == list.name
         })
-      else { throw TNError(message: t("列表仍被规则引用", "List is still referenced by a rule")) }
+      else { throw TNError(message: locale.t("列表仍被规则引用", "List is still referenced by a rule")) }
       _ = try await api.request("DELETE", path)
+  }
+  private func removeList() async {
+    do {
+      try await Self.deleteList(api: api, accountID: accountID, list: list, locale: locale)
       dismiss()
     } catch { self.error = error.localizedDescription }
   }

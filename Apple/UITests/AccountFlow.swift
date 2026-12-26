@@ -1,6 +1,22 @@
 import XCTest
 
 final class AccountFlow: XCTestCase {
+  @MainActor func testServiceSearch() throws {
+    continueAfterFailure = false
+    let app = XCUIApplication()
+    app.launchArguments = ["-UITesting", "-EmptyWorkspace", "-SeedTestConnection", "-language", "zh-Hans"]
+    app.launch()
+    let services = app.buttons["服务"]
+    XCTAssertTrue(services.waitForExistence(timeout: 15))
+    services.tap()
+    let search = app.searchFields.firstMatch
+    if !search.isHittable { app.swipeDown() }
+    search.tap()
+    search.typeText("CORS")
+    XCTAssertTrue(app.buttons["R2 存储桶"].firstMatch.waitForExistence(timeout: 4))
+    XCTAssertFalse(app.buttons["Workers"].firstMatch.exists)
+  }
+
   @MainActor func testListShortcut() throws {
     continueAfterFailure = false
     let app = XCUIApplication()
@@ -11,6 +27,13 @@ final class AccountFlow: XCTestCase {
     app.buttons["Workers"].firstMatch.tap()
     let row = app.buttons["weather"].firstMatch
     XCTAssertTrue(row.waitForExistence(timeout: 5))
+    let trash = app.buttons["删除 weather"].firstMatch
+    XCTAssertTrue(trash.waitForExistence(timeout: 4))
+    trash.tap()
+    XCTAssertTrue(app.alerts.firstMatch.waitForExistence(timeout: 3))
+    XCTAssertFalse(app.alerts.buttons["删除"].isEnabled)
+    app.alerts.buttons["取消"].tap()
+    XCTAssertTrue(row.exists)
     let shortcut = app.buttons["shortcut-worker-id"].firstMatch
     if !shortcut.exists || !shortcut.isHittable { row.swipeRight() }
     XCTAssertTrue(shortcut.waitForExistence(timeout: 4))
@@ -317,6 +340,22 @@ final class AccountFlow: XCTestCase {
     toggle.coordinate(withNormalizedOffset: CGVector(dx: 0.92, dy: 0.5)).tap()
     XCTAssertTrue(app.buttons["cloudTokens"].waitForExistence(timeout: 4))
     app.buttons["cloudTokens"].tap()
+    let configure = app.buttons["configureTokenAccount"]
+    XCTAssertTrue(configure.waitForExistence(timeout: 5))
+    configure.tap()
+    let field = app.textFields["accountName"]
+    XCTAssertTrue(field.waitForExistence(timeout: 5))
+    let original = field.value as? String
+    field.tap()
+    field.typeText("draft")
+    app.buttons["cancelAccount"].tap()
+    XCTAssertTrue(field.waitForNonExistence(timeout: 4))
+    configure.tap()
+    XCTAssertTrue(field.waitForExistence(timeout: 5))
+    XCTAssertEqual(field.value as? String, original)
+    app.buttons["saveAccount"].tap()
+    XCTAssertTrue(field.waitForNonExistence(timeout: 4))
+    if !configure.exists { app.buttons["cloudTokens"].tap() }
     let create = app.buttons["createCloudToken"]
     XCTAssertTrue(create.waitForExistence(timeout: 5))
     create.tap()

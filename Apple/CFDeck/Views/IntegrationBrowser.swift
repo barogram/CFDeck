@@ -84,7 +84,7 @@ struct IntegrationBrowser: View {
           Button(text("重试", "Retry")) { Task { await load() } }
         }
       }
-      if loaded && active != "usage" {
+      if loaded && active != "usage" && summaryMetrics.count > 1 {
         ListMetricStrip(metrics: summaryMetrics)
       }
       ForEach(Array(rows.enumerated()), id: \.offset) { _, row in

@@ -49,8 +49,10 @@ enum TNJSON {
   }
 }
 struct TunnelBrowser: View {
+  @Environment(Session.self) private var session
   let api: API
   let accountID: String
+  @State private var countRevision = 0
   @Environment(\.locale) private var locale
   @State private var rows: [TNItem] = []
   @State private var error: String?
@@ -79,34 +81,58 @@ struct TunnelBrowser: View {
         ])
       }
       Section {
-        NavigationLink(t("私网路由", "Private routes")) {
+        NavigationLink {
           TNCollection(
             api: api, path: base + "/teamnet/routes", title: t("私网路由", "Private routes"),
             kind: "route")
+        } label: {
+          NetworkCountLabel(title: t("私网路由", "Private routes"), api: api,
+            collection: .routes, revision: countRevision)
         }
-        NavigationLink(t("私有主机名路由", "Private hostname routes")) {
+        NavigationLink {
           HostnameRoutes(api: api)
+        } label: {
+          NetworkCountLabel(title: t("私有主机名路由", "Private hostname routes"), api: api,
+            collection: .hostnames, revision: countRevision)
         }
-        NavigationLink(t("虚拟网络", "Virtual networks")) {
+        NavigationLink {
           TNCollection(
             api: api, path: base + "/teamnet/virtual_networks",
             title: t("虚拟网络", "Virtual networks"), kind: "network")
+        } label: {
+          NetworkCountLabel(title: t("虚拟网络", "Virtual networks"), api: api,
+            collection: .networks, revision: countRevision)
         }
       }
       Section(t("隧道", "Tunnels")) {
         if busy { ProgressView() }
         ForEach(matchingRows) { row in
-          NavigationLink {
-            TNDetail(api: api, accountID: accountID, tunnel: row)
-          } label: {
-            VStack(alignment: .leading) {
-              Text(row.name).font(.headline)
+          HStack {
+            NavigationLink {
+              TNDetail(api: api, accountID: accountID, tunnel: row)
+            } label: {
               let status = tunnelStatus(row.value["status"] as? String ?? "", locale: locale)
-              ListStatus(text: status.0, color: status.1)
+              VStack(alignment: .leading, spacing: 4) {
+                Text(row.name).font(.headline)
+                if let source = row.value["config_src"] as? String {
+                  Text(source == "cloudflare" ? t("远程配置", "Remote configuration") : source)
+                    .font(.caption).foregroundStyle(.secondary)
+                }
+              }
+              Spacer()
               if let connections = row.value["connections"] as? [[String: Any]] {
                 Text(t("\(connections.count) 个连接", "\(connections.count) connections"))
                   .font(.caption).foregroundStyle(.secondary)
               }
+              ListStatus(text: status.0, color: status.1)
+            }
+            if api.allowWrites {
+              ConfirmRowDeletion(name: row.name, resource: t("隧道", "Tunnel")) { typed in
+                guard let profile = session.active, profile.accountID == accountID else { throw DeckError.conflict }
+                try await TNDetail.deleteTunnel(api: api, accountID: accountID, profile: profile,
+                  tunnel: row, expectedName: typed, locale: locale)
+                await load()
+              }.disabled(busy)
             }
           }
         }
@@ -123,8 +149,12 @@ struct TunnelBrowser: View {
       .navigationSubtitle(t("连接、主机名与私网路由", "Connections, hostnames and routes")).searchable(
         text: $query
       )
-      .refreshable { await load() }.task { await load() }
+      .refreshable { countRevision += 1; await load() }.task { await load() }
       .toolbar {
+        Button(t("刷新", "Refresh"), systemImage: "arrow.clockwise") {
+          countRevision += 1
+          Task { await load() }
+        }.disabled(busy)
         WriteButton(api: api, title: t("添加隧道…", "Add tunnel…"), resume: true) {
           adding = true
         }.disabled(busy)
@@ -386,21 +416,20 @@ struct TNDetail: View {
       await load()
     } catch { self.error = error.localizedDescription }
   }
-  private func remove() async {
-    busy = true
-    defer { busy = false }
-    do {
+  static func deleteTunnel(api: API, accountID: String, profile: Account?, tunnel: TNItem,
+    expectedName: String, locale: Locale) async throws {
+      let path = "/accounts/\(accountID)/cfd_tunnel/\(tunnel.id.segment)"
       guard api.allowWrites else { throw TNError(message: "Read only") }
       let latest = try TNJSON.result(await api.request("GET", path))
       guard latest["id"] as? String == tunnel.id,
-        latest["name"] as? String == current["name"] as? String,
+        latest["name"] as? String == expectedName,
         latest["deleted_at"] == nil || latest["deleted_at"] is NSNull
       else { throw DeckError.conflict }
       guard latest["status"] as? String != "healthy", latest["status"] as? String != "degraded"
-      else { throw TNError(message: t("隧道仍在线", "Tunnel is still active")) }
+      else { throw TNError(message: locale.t("隧道仍在线", "Tunnel is still active")) }
       let root = try TNJSON.root(await api.request("GET", path + "/connections"))
       guard (root["result"] as? [[String: Any]])?.isEmpty == true else {
-        throw TNError(message: t("请先断开连接器", "Disconnect connectors first"))
+        throw TNError(message: locale.t("请先断开连接器", "Disconnect connectors first"))
       }
       let routes = try await tnList(
         api, path: "/accounts/\(accountID)/teamnet/routes",
@@ -409,11 +438,11 @@ struct TNDetail: View {
         api, path: "/accounts/\(accountID)/zerotrust/routes/hostname",
         query: ["tunnel_id": tunnel.id, "is_deleted": "false"])
       guard routes.isEmpty && hostnameRoutes.isEmpty else {
-        throw TNError(message: t("请先移除私网路由", "Remove private routes first"))
+        throw TNError(message: locale.t("请先移除私网路由", "Remove private routes first"))
       }
       guard let dnsAPI = profile?.api(.domains), let accessAPI = profile?.api(.access) else {
         throw TNError(
-          message: t(
+          message: locale.t(
             "删除前需要 DNS 和 Access 读取权限来检查关联",
             "Configure DNS and Access read permissions to check dependencies"))
       }
@@ -423,20 +452,29 @@ struct TNDetail: View {
           dnsAPI, path: "/zones/\(zone.id)/dns_records",
           query: ["type": "CNAME", "content": tunnel.id + ".cfargotunnel.com"])
         guard dns.isEmpty else {
-          throw TNError(message: t("请先移除 DNS 绑定", "Remove DNS bindings first"))
+          throw TNError(message: locale.t("请先移除 DNS 绑定", "Remove DNS bindings first"))
         }
       }
       let apps = try await tnList(accessAPI, path: "/accounts/\(accountID)/access/apps")
       for app in apps {
         if TNJSON.pretty(app.value).contains(tunnel.id) {
-          throw TNError(message: t("请先移除 Access 关联", "Remove Access references first"))
+          throw TNError(message: locale.t("请先移除 Access 关联", "Remove Access references first"))
         }
       }
       _ = try await api.request("DELETE", path)
       let deleted = try TNJSON.result(await api.request("GET", path))
       guard deleted["deleted_at"] is String else {
-        throw TNError(message: t("已提交删除，刷新确认结果", "Deletion submitted. Refresh to confirm."))
+        throw TNError(message: locale.t("已提交删除，刷新确认结果", "Deletion submitted. Refresh to confirm."))
       }
+  }
+
+  private func remove() async {
+    busy = true
+    defer { busy = false }
+    do {
+      guard let expectedName = current["name"] as? String else { throw DeckError.conflict }
+      try await Self.deleteTunnel(api: api, accountID: accountID, profile: profile,
+        tunnel: tunnel, expectedName: expectedName, locale: locale)
       dismiss()
     } catch { self.error = error.localizedDescription }
   }
@@ -604,20 +642,23 @@ struct TNCollection: View {
         ])
       }
       ForEach(rows) { row in
-        Button {
-          editor = row
-        } label: {
-          VStack(alignment: .leading) {
-            Text(row.name)
-            if let comment = row.value["comment"] as? String, !comment.isEmpty {
-              Text(comment).font(.caption).foregroundStyle(.secondary)
+        HStack {
+          Button {
+            editor = row
+          } label: {
+            VStack(alignment: .leading) {
+              Text(row.name)
+              if let comment = row.value["comment"] as? String, !comment.isEmpty {
+                Text(comment).font(.caption).foregroundStyle(.secondary)
+              }
+              if kind == "network", row.value["is_default_network"] as? Bool == true {
+                ListStatus(text: t("默认网络", "Default network"), color: .blue)
+              } else if let tunnel = row.value["tunnel_name"] as? String {
+                Text(tunnel).font(.caption).foregroundStyle(.secondary)
+              }
             }
-            if kind == "network", row.value["is_default_network"] as? Bool == true {
-              ListStatus(text: t("默认网络", "Default network"), color: .blue)
-            } else if let tunnel = row.value["tunnel_name"] as? String {
-              Text(tunnel).font(.caption).foregroundStyle(.secondary)
-            }
-          }
+          }.buttonStyle(.plain).frame(maxWidth: .infinity, alignment: .leading)
+          if api.allowWrites { RowTrash(name: row.name) { deleting = row }.disabled(busy) }
         }.swipeActions {
           Button(t("删除", "Delete"), role: .destructive) { deleting = row }.disabled(
             !api.allowWrites || busy)

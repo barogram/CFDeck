@@ -1,5 +1,21 @@
 # Changelog
 
+## v0.1.2
+
+- 修复账户设置中「取消」无法关闭弹窗的问题。保存失败时直接显示原因。
+- 域名筛选和查找入口排在同一行。邮件路由优先显示已启用的域名。Tunnel 和 Access 各入口显示资源数，读取失败时显示「—」。
+- 在列表里查看 Worker 调用与错误、Pages 自定义域名、R2 存储类型和令牌授权策略数。支持删除的资源可从行尾发起删除，仍需确认。
+
+- Fixed cancellation in account settings and made save errors visible immediately.
+- Domain filters now sit next to lookup. Enabled email routes appear first. Tunnel and Access show resource counts, with a dash when a count is unavailable.
+- Review Worker traffic, Pages domains, R2 storage classes and token policy counts in the list. Supported rows include a delete button with confirmation.
+
+[权限指南 / Permissions](https://github.com/barogram/CFDeck/blob/main/docs/token-permissions.md) · [安装说明 / Installation](https://github.com/barogram/CFDeck/blob/main/docs/getting-started.md)
+
+- **Mac** · Apple 芯片，macOS 26+。下载 DMG，将 CFDeck 拖入「应用程序」。Mac 版采用临时签名，未经 Apple 公证。Open the DMG on Apple silicon and drag CFDeck into Applications. The Mac app is ad hoc signed and has not been notarized.
+- **iPhone / iPad** · iOS / iPadOS 26+。IPA 未签名，安装前需自行签名。Sign the unsigned IPA before installing on a device.
+- **SHA256** · Mac 使用 `.dmg.sha256`，iPhone 和 iPad 使用 `SHA256SUMS`。
+
 ## v0.1.1
 
 - 「域名与站点」合并站点和注册清单，显示 DNS 记录数、注册商、到期日和转入状态。「查找域名」支持关键词建议、实时核验和报价，购买在 Cloudflare 完成。

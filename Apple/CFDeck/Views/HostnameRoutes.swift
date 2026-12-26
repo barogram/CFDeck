@@ -21,21 +21,24 @@ struct HostnameRoutes: View {
         ])
       }
       ForEach(rows, id: \.self) { row in
-        Button {
-          editor = HostnameRouteEditorItem(original: row)
-        } label: {
-          VStack(alignment: .leading, spacing: 4) {
-            Text(row["hostname"].string).font(.headline)
-            Text(
-              (row["match_type"] == "exact"
-                ? l.t("仅此主机名", "Exact hostname") : l.t("包含子域名", "Include subdomains")) + " · "
-                + row.first("tunnel_name", "tunnel_id")
-            )
-            .font(.caption).foregroundStyle(.secondary)
-            if !row["comment"].string.isEmpty {
-              Text(row["comment"].string).font(.caption).foregroundStyle(.secondary)
+        HStack {
+          Button {
+            editor = HostnameRouteEditorItem(original: row)
+          } label: {
+            VStack(alignment: .leading, spacing: 4) {
+              Text(row["hostname"].string).font(.headline)
+              Text(
+                (row["match_type"] == "exact"
+                  ? l.t("仅此主机名", "Exact hostname") : l.t("包含子域名", "Include subdomains")) + " · "
+                  + row.first("tunnel_name", "tunnel_id")
+              )
+              .font(.caption).foregroundStyle(.secondary)
+              if !row["comment"].string.isEmpty {
+                Text(row["comment"].string).font(.caption).foregroundStyle(.secondary)
+              }
             }
-          }
+          }.buttonStyle(.plain).frame(maxWidth: .infinity, alignment: .leading)
+          if api.allowWrites { RowTrash(name: row["hostname"].string) { removing = row }.disabled(busy) }
         }.contextMenu {
           Button(l.t("编辑…", "Edit…"), systemImage: "pencil") {
             editor = HostnameRouteEditorItem(original: row)

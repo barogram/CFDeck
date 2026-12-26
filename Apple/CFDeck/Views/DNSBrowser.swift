@@ -236,6 +236,9 @@ struct DNSBrowser: View {
           } label: {
             Image(systemName: "ellipsis.circle")
           }
+          if api.allowWrites {
+            RowTrash(name: hit.record.name) { deleting = hit }.disabled(loading)
+          }
         }.swipeActions {
           Button(text("删除", "Delete"), role: .destructive) { deleting = hit }.disabled(
             !api.allowWrites)

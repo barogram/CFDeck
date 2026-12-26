@@ -23,7 +23,7 @@ struct AccessServiceTokens: View {
     List {
       ReadOnlyNotice(api: api)
       if !error.isEmpty { Text(error).foregroundStyle(.orange) }
-      if loaded {
+      if loaded && summaryMetrics.count > 1 {
         ListMetricStrip(metrics: summaryMetrics)
       }
       ForEach(rows, id: \.self) { row in
@@ -48,10 +48,13 @@ struct AccessServiceTokens: View {
               Button(l.t("轮换密钥…", "Rotate secret…"), role: .destructive) {
                 pending = AccessTokenAction(row: row, action: "rotate")
               }
-              Button(l.t("删除…", "Delete…"), role: .destructive) {
-                pending = AccessTokenAction(row: row, action: "delete")
-              }
             }.disabled(!api.allowWrites || busy)
+            Spacer()
+            if api.allowWrites {
+              RowTrash(name: row["name"].string) {
+                pending = AccessTokenAction(row: row, action: "delete")
+              }.disabled(busy)
+            }
           }
         }
       }

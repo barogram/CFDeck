@@ -6,6 +6,9 @@ struct ResourceList: View {
   @Environment(\.locale) private var l
   @Environment(\.horizontalSizeClass) private var width
   @State private var query = ""
+  @State private var activity: WorkerActivity?
+  @State private var activityError = ""
+  @State private var refreshID = 0
   @State private var rows: [JSON] = []
   @State private var adding = false
   @State private var error = ""
@@ -32,7 +35,7 @@ struct ResourceList: View {
     guard !query.isEmpty else { return rows }
     return rows.filter {
       let info = ResourcePresentation(kind: kind, row: $0, locale: l)
-      return [kind.title($0), kind.subtitle($0), info.description, info.state?.0 ?? ""]
+      return [kind.title($0), kind.subtitle($0), info.description, info.state?.0 ?? "", domainLinks($0).map(\.absoluteString).joined(separator: " ")]
         .contains { $0.localizedCaseInsensitiveContains(query) }
     }
   }
@@ -110,6 +113,36 @@ struct ResourceList: View {
     }
   }
 
+  private func domainLinks(_ item: JSON) -> [URL] {
+    guard kind == .pages else { return [] }
+    var seen = Set<String>()
+    return item["domains"].items.compactMap { domain in
+      let host = domain.string.lowercased()
+      guard host != item["subdomain"].string.lowercased(), seen.insert(host).inserted,
+        host.range(of: #"^[a-z0-9-]+(\.[a-z0-9-]+)+$"#, options: .regularExpression) != nil
+      else { return nil }
+      return URL(string: "https://" + host)
+    }
+  }
+
+  @ViewBuilder private func pageLinks(_ item: JSON) -> some View {
+    let urls = domainLinks(item)
+    if !urls.isEmpty {
+      VStack(alignment: .leading, spacing: 6) {
+        ForEach(urls, id: \.self) { url in
+          Link(destination: url) {
+            HStack(spacing: 4) {
+              Text(url.host() ?? "").lineLimit(1).truncationMode(.middle)
+              Image(systemName: "arrow.up.right").font(.caption2)
+            }
+          }.buttonStyle(.borderless).accessibilityHint(l.t("在浏览器中打开", "Open in browser"))
+        }
+      }.font(.callout)
+    } else {
+      Text(l.t("无自定义域名", "No custom domains")).font(.caption).foregroundStyle(.secondary)
+    }
+  }
+
   @ViewBuilder private func rowLink(_ item: JSON) -> some View {
     NavigationLink {
       ResourceDetail(account: account, endpoint: endpoint, row: item) {
@@ -118,9 +151,34 @@ struct ResourceList: View {
         Task { await load() }
       }.onAppear { if kind == .pages { visitedProject = item } }
     } label: {
-      ResourceListLabel(kind: kind, row: item)
+      ResourceListLabel(kind: kind, row: item, usage: activity?.byScript[item["name"].string],
+        bucket: kind == .buckets ? endpoint : nil, refreshID: refreshID)
     }
     .accessibilityIdentifier(kind.title(item))
+  }
+
+  @ViewBuilder private func deletion(_ item: JSON) -> some View {
+    let id = kind.identifier(item)
+    if (kind.canDelete || kind == .versions) && !id.isEmpty && endpoint.api.allowWrites {
+      let name = kind == .versions ? id : kind.title(item)
+      ConfirmRowDeletion(name: name, resource: l.t(kind.label.0, kind.label.1)) { typed in
+        if kind == .versions {
+          try await WorkerVersions(endpoint: endpoint).delete(id: id, confirmation: typed)
+        } else {
+          var target = item
+          // 列表可能只返回部分字段。先比对快照，再用详情执行原有的版本校验。
+          if kind != .secrets {
+            target = try await endpoint.api.json("GET", endpoint.itemPath(item))
+            guard kind.identifier(target) == id, kind.title(target) == name else { throw DeckError.conflict }
+            for key in ["id", "modified_at", "modified_on", "updated_at", "creation_date", "created_on"]
+              where item[key] != .null && item[key] != target[key] { throw DeckError.conflict }
+          }
+          try await endpoint.remove(target, confirmation: typed)
+        }
+        rows.removeAll { kind.identifier($0) == id }
+        await load()
+      }.disabled(busy)
+    }
   }
 
   private func quickButton(_ item: JSON, _ link: (String, String)) -> some View {
@@ -141,22 +199,34 @@ struct ResourceList: View {
         ReadOnlyNotice(api: endpoint.api)
       }
       if (!rows.isEmpty || (kind == .versions && !error.isEmpty)) && query.isEmpty { relatedAction }
-      if !rows.isEmpty {
+      let metrics = kind.listMetrics(rows, more: more, total: total, locale: l)
+      if !rows.isEmpty && (metrics.count > 1 || !query.isEmpty || more || !activityError.isEmpty) {
         Section {
-          ListMetricStrip(metrics: kind.listMetrics(rows, more: more, total: total, locale: l))
+          if metrics.count > 1 { ListMetricStrip(metrics: metrics) }
         } footer: {
+          if !activityError.isEmpty { Text(activityError) }
           if !query.isEmpty { Text(l.t("匹配 \(matches.count) 项", "\(matches.count) matches")) }
           if more { Text(l.t("分类统计仅含已载入的资源", "Counts by status cover loaded resources.")) }
         }
       }
       ForEach(matches) { entry in
         let item = entry.value
-        HStack(spacing: 14) {
-          rowLink(item)
+        let layout = width == .regular || kind != .pages
+          ? AnyLayout(HStackLayout(spacing: 14)) : AnyLayout(VStackLayout(alignment: .leading, spacing: 8))
+        layout {
+          HStack(spacing: 6) {
+            rowLink(item)
+            if width != .regular { deletion(item) }
+          }
+          if kind == .pages {
+            pageLinks(item).frame(maxWidth: width == .regular ? 240 : .infinity, alignment: .leading)
+          }
           if width == .regular, let quickLink {
             quickButton(item, quickLink).buttonStyle(.borderless).font(.callout).fixedSize()
           }
+          if width == .regular { deletion(item) }
         }
+        .alignmentGuide(.listRowSeparatorLeading) { _ in 0 }
         .contextMenu {
           if let quickLink { quickButton(item, quickLink) }
           Button(l.t("复制名称", "Copy name"), systemImage: "doc.on.doc") {
@@ -182,11 +252,25 @@ struct ResourceList: View {
         }
       }
     }
+    .listSectionSpacing(.compact)
     .navigationTitle(l.t(kind.label.0, kind.label.1))
     .navigationDestination(item: $shortcut) { quickDestination($0) }
     .navigationSubtitle(subtitle)
     .searchable(text: $query, prompt: l.t("搜索已载入的资源", "Search loaded resources"))
     .refreshable { await load() }
+    .task(id: refreshID) {
+      guard kind == .workers, !rows.isEmpty else { return }
+      do {
+        let snapshot = try await WorkerActivity.read(api: endpoint.api, at: Date(), includeScripts: true)
+        guard !Task.isCancelled else { return }
+        activity = snapshot
+        activityError = ""
+      } catch {
+        guard !Task.isCancelled else { return }
+        activity = nil
+        activityError = l.t("近 24 小时统计不可用 · ", "24-hour metrics unavailable · ") + error.localizedDescription
+      }
+    }
     .task {
       if page == 0 { await load() }
       else if let visitedProject { await refreshProject(visitedProject) }
@@ -234,7 +318,10 @@ struct ResourceList: View {
         && (!next || cursor == nil || cursor != value.cursor)
       total = value.total
       if !next { visitedProject = nil }
-      rows = result
+      rows = kind == .workers ? result.sorted {
+        $0["observability"]["enabled"] == .bool(true) && $1["observability"]["enabled"] != .bool(true)
+      } : result
+      if !next { refreshID += 1 }
       cursor = value.cursor
       page = number
       error = ""

@@ -102,10 +102,6 @@ struct WorkersAILab: View {
           Task { await loadModels(search: submittedSearch, page: page) }
         }
       } else if let catalog {
-        ListMetricStrip(metrics: [
-          (text("本页模型", "Models on this page"), catalog.models.count.formatted()),
-          (text("页码", "Page"), page.formatted()),
-        ])
         if catalog.models.isEmpty {
           Text(text("未找到模型", "No models found")).foregroundStyle(.secondary)
         }

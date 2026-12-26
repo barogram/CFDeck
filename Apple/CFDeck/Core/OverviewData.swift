@@ -188,8 +188,13 @@ struct WorkerActivity: Sendable {
   let requests: Int64
   let errors: Int64
   let failures: [Failure]
+  struct Usage: Sendable {
+    let requests: Int64
+    let errors: Int64
+  }
+  var byScript: [String: Usage] = [:]
 
-  static func read(api: API, at date: Date) async throws -> Self? {
+  static func read(api: API, at date: Date, includeScripts: Bool = false) async throws -> Self? {
     let iso = ISO8601DateFormatter()
     // 总计独立查询，避免脚本排名的条数上限影响账户的总调用量。
     let result = try await api.analytics(
@@ -198,7 +203,7 @@ struct WorkerActivity: Sendable {
         viewer { accounts(filter: { accountTag: $account }) {
           totals: workersInvocationsAdaptive(limit: 1,
             filter: { datetime_geq: $from, datetime_lt: $to }) { sum { requests errors } }
-          failures: workersInvocationsAdaptive(limit: 5, orderBy: [sum_errors_DESC],
+          failures: workersInvocationsAdaptive(limit: \(includeScripts ? 1000 : 5), orderBy: [sum_errors_DESC],
             filter: { datetime_geq: $from, datetime_lt: $to }) { sum { requests errors } dimensions { scriptName } }
         } }
       }
@@ -218,13 +223,17 @@ struct WorkerActivity: Sendable {
       return n
     }
     guard let sum = totals.first?["sum"] else { throw DeckError.unexpected }
+    var stats: [String: Usage] = [:]
     let failures: [Failure] = try scripts.compactMap { row in
       let errors = try value(row["sum"]["errors"])
       let name = row["dimensions"]["scriptName"].string
+      if includeScripts && !name.isEmpty {
+        stats[name] = Usage(requests: try value(row["sum"]["requests"]), errors: errors)
+      }
       return errors > 0 && !name.isEmpty ? Failure(name: name, errors: errors) : nil
     }
     return Self(
-      requests: try value(sum["requests"]), errors: try value(sum["errors"]), failures: failures)
+      requests: try value(sum["requests"]), errors: try value(sum["errors"]), failures: failures, byScript: stats)
   }
 }
 

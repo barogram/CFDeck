@@ -108,7 +108,7 @@ struct ConfigureAccount: View {
       Button(l.t("配置账户…", "Configure account…")) { edit = true }
         .buttonStyle(.glassProminent)
     }
-    .sheet(isPresented: $edit) { AccountEditor(account: account) }
+    .sheet(isPresented: $edit) { AccountEditor(account: account) { edit = false } }
   }
 }
 
@@ -229,50 +229,120 @@ struct FilesLink: View {
   }
 }
 
+private extension Tool {
+  func summary(_ l: Locale) -> String {
+    switch self {
+    case .resource(.zones): return l.t("查找域名、查看证书与到期日", "Domain lookup, certificates and expiry")
+    case .dns: return l.t("跨域名搜索、修改解析和代理状态", "Search across domains and edit proxy settings")
+    case .mail: return l.t("转发规则、收件地址与 Catch-all", "Forwarding rules, destinations and catch-all")
+    case .redirects: return l.t("管理来源网址与跳转目标", "Manage source and destination URLs")
+    case .tunnel: return l.t("检查隧道连接与公网主机名", "Tunnel health and public hostnames")
+    case .access: return l.t("应用、访问策略与服务令牌", "Applications, policies and service tokens")
+    case .resource(.buckets): return l.t("绑定域名、设置 CORS 和生命周期", "Custom domains, CORS and lifecycle rules")
+    case .objects, .integration(.r2): return l.t("浏览目录、上传文件和复制链接", "Browse folders, upload files and copy links")
+    case .resource(.workers): return l.t("管理版本、触发器与流量分配", "Versions, triggers and traffic splits")
+    case .resource(.scripts): return l.t("按脚本查看部署、变量与密钥", "Deployments, variables and secrets by script")
+    case .resource(.workerDomains): return l.t("将域名绑定到 Worker", "Connect a hostname to a Worker")
+    case .resource(.pages): return l.t("查看构建、重试部署与回滚", "Inspect builds, retry deployments and roll back")
+    case .resource(.gateways): return l.t("查看请求日志、配置模型路由", "Request logs and model routing")
+    case .ai: return l.t("查看用量、调试模型", "Check usage and try models")
+    case .tokens: return l.t("管理令牌权限和资源范围", "Manage permissions and resource scopes")
+    case .integration(.tailscale): return l.t("查看 Tailnet 设备与内网地址", "Tailnet devices and private IPs")
+    case .integration(.headscale): return l.t("查看自建网络中的设备", "Devices on your self-hosted network")
+    case .integration(.pangolin): return l.t("站点、域名与内外网资源", "Sites, domains and private or public resources")
+    case .integration(.resend): return l.t("邮件、发信额度与请求日志", "Emails, sending limits and request logs")
+    case .resource: return ""
+    }
+  }
+}
+
 struct Services: View {
   @AppStorage("showCloudTokens") private var showCloudTokens = false
   let account: Account
   @Environment(\.locale) private var l
+  @Environment(\.dynamicTypeSize) private var textSize
   @State private var query = ""
-  var body: some View {
-    List {
-      group(
-        l.t("站点与邮件", "Sites & email"),
-        [.resource(.zones), .dns, .mail, .redirects])
-      group(l.t("私有网络", "Private network"), [.tunnel, .access])
-      group(l.t("存储", "Storage"), [.resource(.buckets), .objects])
-      group(
-        l.t("计算", "Compute"),
-        [.resource(.workers), .resource(.scripts), .resource(.workerDomains), .resource(.pages)])
-      group("AI", [.resource(.gateways), .ai])
-      if showCloudTokens { group(l.t("访问管理", "Access management"), [.tokens]) }
-      group(
-        l.t("独立集成", "Integrations"), Integration.allCases.filter { $0 != .r2 }.map(Tool.integration)
-      )
+
+  private var groups: [(String, [Tool])] {
+    var sections: [(String, [Tool])] = [
+      (l.t("站点与邮件", "Sites & email"), [.resource(.zones), .dns, .mail, .redirects]),
+      (l.t("私有网络", "Private network"), [.tunnel, .access]),
+      (l.t("存储", "Storage"), [.resource(.buckets), .objects]),
+      (l.t("计算", "Compute"),
+        [.resource(.workers), .resource(.scripts), .resource(.workerDomains), .resource(.pages)]),
+      ("AI", [.resource(.gateways), .ai])
+    ]
+    if showCloudTokens { sections.append((l.t("访问管理", "Access management"), [.tokens])) }
+    sections.append((l.t("独立集成", "Integrations"),
+      Integration.allCases.filter { $0 != .r2 }.map(Tool.integration)))
+    let term = query.trimmingCharacters(in: .whitespacesAndNewlines)
+    guard !term.isEmpty else { return sections }
+    return sections.compactMap { name, tools in
+      let matches = tools.filter { tool in
+        let aliases = tool == .resource(.zones) ? "域名注册 查询 续费 Registrar registration lookup renewal" : ""
+        return [name, tool.title(l), tool.summary(l), tool.service?.rawValue ?? "", aliases]
+          .contains { $0.localizedCaseInsensitiveContains(term) }
+      }
+      return matches.isEmpty ? nil : (name, matches)
     }
-    .navigationTitle(l.t("服务", "Services")).searchable(text: $query)
   }
-  @ViewBuilder func group(_ name: String, _ tools: [Tool]) -> some View {
-    let matches = tools.filter {
-      query.isEmpty || $0.title(l).localizedCaseInsensitiveContains(query)
-        || ($0.service?.rawValue.localizedCaseInsensitiveContains(query) ?? false)
-        || ($0 == .resource(.zones) && l.t("域名注册 查询 续费", "Registrar registration lookup renewal").localizedCaseInsensitiveContains(query))
-        || name.localizedCaseInsensitiveContains(query)
-    }
-    if !matches.isEmpty {
-      Section(name) {
-        ForEach(matches) { tool in
-          NavigationLink {
-            tool.destination(account)
-          } label: {
-            Label {
-              Text(tool.title(l))
-            } icon: {
-              Image(systemName: tool.icon).foregroundStyle(tool.color)
+
+  var body: some View {
+    let results = groups
+    GeometryReader { proxy in
+      let columns = proxy.size.width >= 680 && !textSize.isAccessibilitySize ? 2 : 1
+      ScrollView {
+        VStack(alignment: .leading, spacing: 22) {
+          ForEach(results, id: \.0) { name, tools in
+            VStack(alignment: .leading, spacing: 9) {
+              Text(name).font(.headline).accessibilityAddTraits(.isHeader)
+              Grid(horizontalSpacing: 12, verticalSpacing: 10) {
+                ForEach(Array(stride(from: 0, to: tools.count, by: columns)), id: \.self) { start in
+                  GridRow {
+                    ForEach(tools[start..<min(start + columns, tools.count)]) { tool in
+                      serviceLink(tool)
+                    }
+                    if columns == 2 && start + 1 == tools.count {
+                      Color.clear.gridCellUnsizedAxes(.vertical)
+                    }
+                  }
+                }
+              }
             }
           }
         }
+        .frame(maxWidth: 1120, alignment: .leading)
+        .padding()
+        .frame(maxWidth: .infinity)
       }
     }
+    .background(Color(uiColor: .systemGroupedBackground))
+    .overlay { if results.isEmpty { ContentUnavailableView.search(text: query) } }
+    .navigationTitle(l.t("服务", "Services")).searchable(text: $query)
+  }
+
+  private func serviceLink(_ tool: Tool) -> some View {
+    NavigationLink {
+      tool.destination(account)
+    } label: {
+      HStack(spacing: 12) {
+        Image(systemName: tool.icon).font(.title3)
+          .foregroundStyle(tool.color).frame(width: 40, height: 40)
+          .background(tool.color.opacity(0.12), in: RoundedRectangle(cornerRadius: 12))
+        VStack(alignment: .leading, spacing: 4) {
+          Text(tool.title(l)).font(.body.weight(.semibold))
+          Text(tool.summary(l)).font(.subheadline).foregroundStyle(.secondary)
+        }
+        .fixedSize(horizontal: false, vertical: true)
+        Spacer(minLength: 0)
+        Image(systemName: "chevron.forward").font(.caption.bold()).foregroundStyle(.tertiary)
+      }
+      .padding(14)
+      .background(Color(uiColor: .secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 18))
+      .contentShape(Rectangle())
+    }
+    .buttonStyle(.plain)
+    .accessibilityLabel(tool.title(l))
+    .accessibilityHint(tool.summary(l))
   }
 }

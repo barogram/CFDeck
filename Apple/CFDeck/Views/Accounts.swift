@@ -221,7 +221,7 @@ struct Welcome: View {
         AccountEditor(
           account: Account(
             label: "Cloudflare", accountID: account.trimmed,
-            tokens: key.isEmpty ? [] : [Token(secret: key.trimmed, writes: writes)]))
+            tokens: key.isEmpty ? [] : [Token(secret: key.trimmed, writes: writes)])) { more = false }
       }
     }
   }
@@ -353,7 +353,7 @@ struct Settings: View {
       do { try session.importFile(result.get()) } catch { message = error.localizedDescription }
     }
     .sheet(isPresented: $proxyEditor) { ProxyEditor(value: session.workspace.appProxy) }
-    .sheet(item: $editor) { AccountEditor(account: $0) }
+    .sheet(item: $editor) { AccountEditor(account: $0) { editor = nil } }
     .alert(
       l.t("从本机移除账户？", "Remove account from this device?"),
       isPresented: Binding(get: { removing != nil }, set: { if !$0 { removing = nil } }),
@@ -374,11 +374,12 @@ struct Settings: View {
   }
 }
 
+// 由展示表单的父视图关闭对应弹窗，避免嵌套导航时关闭错误层级。
 struct AccountEditor: View {
   @Environment(Session.self) private var session
   @Environment(\.locale) private var l
-  @Environment(\.dismiss) private var dismiss
   @State var account: Account
+  let close: () -> Void
   @State private var original: Account?
   @State private var initialized = false
   @State private var token: Token?
@@ -466,7 +467,13 @@ struct AccountEditor: View {
             Text(l.t("当前使用应用代理，关闭后恢复此设置。", "The app proxy overrides this setting while enabled."))
           }
         }
-        if !error.isEmpty { Section { Text(error).foregroundStyle(.red) } }
+      }
+      .alert(l.t("请检查账户设置", "Check account settings"), isPresented: Binding(
+        get: { !error.isEmpty }, set: { if !$0 { error = "" } }
+      )) {
+        Button(l.t("确定", "OK")) { error = "" }
+      } message: {
+        Text(error)
       }
       .navigationTitle(l.t("账户设置", "Account settings")).navigationBarTitleDisplayMode(.inline)
       .onAppear {
@@ -477,7 +484,7 @@ struct AccountEditor: View {
       }
       .textInputAutocapitalization(.never).autocorrectionDisabled()
       .toolbar {
-        ToolbarItem(placement: .cancellationAction) { Button(l.t("取消", "Cancel")) { dismiss() } }
+        ToolbarItem(placement: .cancellationAction) { Button(l.t("取消", "Cancel"), action: close).accessibilityIdentifier("cancelAccount") }
         ToolbarItem(placement: .confirmationAction) {
           Button(l.t("保存", "Save")) {
             do {
@@ -492,15 +499,15 @@ struct AccountEditor: View {
               account.accountID = account.accountID.trimmed.lowercased()
               account.label = account.label.trimmed
               try session.save(account)
-              dismiss()
+              close()
             } catch { self.error = error.localizedDescription }
           }.disabled(busy).accessibilityIdentifier("saveAccount")
         }
       }
-      .sheet(item: $token) { value in TokenEditor(account: $account, token: value) }
+      .sheet(item: $token) { value in TokenEditor(account: $account, token: value) { token = nil } }
       .sheet(item: $integration) { kind in
         ConnectionEditor(
-          account: $account, kind: kind, value: account.connections[kind] ?? Connection())
+          account: $account, kind: kind, value: account.connections[kind] ?? Connection()) { integration = nil }
       }
     }
   }
@@ -526,9 +533,9 @@ struct AccountEditor: View {
 struct TokenEditor: View {
   @AppStorage("showCloudTokens") private var showCloudTokens = false
   @Environment(\.locale) private var l
-  @Environment(\.dismiss) private var dismiss
   @Binding var account: Account
   @State var token: Token
+  let close: () -> Void
   @State private var replacement = ""
   @State private var confirm = false
   var body: some View {
@@ -577,13 +584,13 @@ struct TokenEditor: View {
       }
       .navigationTitle("API Token").navigationBarTitleDisplayMode(.inline)
       .toolbar {
-        ToolbarItem(placement: .cancellationAction) { Button(l.t("取消", "Cancel")) { dismiss() } }
+        ToolbarItem(placement: .cancellationAction) { Button(l.t("取消", "Cancel")) { close() } }
         ToolbarItem(placement: .confirmationAction) {
           Button(l.t("完成", "Done")) {
             if !replacement.trimmed.isEmpty { token.secret = replacement.trimmed }
             account.tokens.removeAll { $0.id == token.id }
             account.tokens.append(token)
-            dismiss()
+            close()
           }.disabled(
             (replacement.trimmed.isEmpty && token.secret.isEmpty)
               || ((!token.isDefault || !token.allFeatures) && token.products.isEmpty)
@@ -595,7 +602,7 @@ struct TokenEditor: View {
       .alert(l.t("从账户移除这个 Token？", "Remove token from this account?"), isPresented: $confirm) {
         Button(l.t("移除", "Remove"), role: .destructive) {
           account.tokens.removeAll { $0.id == token.id }
-          dismiss()
+          close()
         }
         Button(l.t("取消", "Cancel"), role: .cancel) {}
       }
@@ -605,10 +612,10 @@ struct TokenEditor: View {
 
 struct ConnectionEditor: View {
   @Environment(\.locale) private var l
-  @Environment(\.dismiss) private var dismiss
   @Binding var account: Account
   let kind: Integration
   @State var value: Connection
+  let close: () -> Void
   @State private var confirm = false
   var body: some View {
     NavigationStack {
@@ -640,20 +647,20 @@ struct ConnectionEditor: View {
       }.textInputAutocapitalization(.never).autocorrectionDisabled()
         .navigationTitle(kind.rawValue)
         .toolbar {
-          ToolbarItem(placement: .cancellationAction) { Button(l.t("取消", "Cancel")) { dismiss() } }
+          ToolbarItem(placement: .cancellationAction) { Button(l.t("取消", "Cancel")) { close() } }
           ToolbarItem(placement: .confirmationAction) {
             Button(l.t("完成", "Done")) {
               if value.origin.hasSuffix("/") { value.origin.removeLast() }
               if kind == .tailscale && value.resource.isEmpty { value.resource = "-" }
               account.connections[kind] = value
-              dismiss()
+              close()
             }
           }
         }
         .alert(l.t("移除此连接？", "Remove this connection?"), isPresented: $confirm) {
           Button(l.t("移除", "Remove"), role: .destructive) {
             account.connections[kind] = nil
-            dismiss()
+            close()
           }
           Button(l.t("取消", "Cancel"), role: .cancel) {}
         }
