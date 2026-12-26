@@ -12,7 +12,8 @@ struct ObjectCredentials: Sendable {
   var proxy: String
 
   init(
-    accountID: String, accessKey: String, secretKey: String, publicOrigin: String, allowWrites: Bool,
+    accountID: String, accessKey: String, secretKey: String, publicOrigin: String,
+    allowWrites: Bool,
     proxy: String = "", permission: WriteAccess? = nil
   ) {
     self.accountID = accountID
@@ -101,6 +102,9 @@ final class R2XML: NSObject, XMLParserDelegate {
 struct R2Client: Sendable {
   let credentials: ObjectCredentials
   let bucket: String
+  #if SWIFT_PACKAGE
+    var testReply: (@Sendable (URLRequest) async throws -> (Data, HTTPURLResponse))?
+  #endif
   static func escape(_ value: String) -> String {
     value.addingPercentEncoding(
       withAllowedCharacters: CharacterSet(
@@ -196,10 +200,21 @@ struct R2Client: Sendable {
     guard method == "GET" || method == "HEAD" || credentials.allowWrites else {
       throw R2Failure(message: "请先在账户设置中允许修改")
     }
-    let (data, response) = try await RequestSessions.shared.data(
-      request(method, key: key, query: query, body: body, headers: headers),
-      proxy: credentials.proxy, transfer: true)
-    guard let response = response as? HTTPURLResponse else {
+    let outgoing = try request(method, key: key, query: query, body: body, headers: headers)
+    let data: Data
+    let incoming: URLResponse
+    #if SWIFT_PACKAGE
+      if let testReply {
+        (data, incoming) = try await testReply(outgoing)
+      } else {
+        (data, incoming) = try await RequestSessions.shared.data(
+          outgoing, proxy: credentials.proxy, transfer: true)
+      }
+    #else
+      (data, incoming) = try await RequestSessions.shared.data(
+        outgoing, proxy: credentials.proxy, transfer: true)
+    #endif
+    guard let response = incoming as? HTTPURLResponse else {
       throw R2Failure(message: "R2 没有返回 HTTP 响应")
     }
     guard (200..<300).contains(response.statusCode) else {
@@ -253,7 +268,8 @@ struct R2Client: Sendable {
   func download(_ key: String, expectedETag: String? = nil) async throws -> URL {
     let headers = expectedETag.flatMap { $0.isEmpty ? nil : ["if-match": $0] } ?? [:]
     let request = try request("GET", key: key, headers: headers)
-    let (temporary, response) = try await RequestSessions.shared.download(request, proxy: credentials.proxy)
+    let (temporary, response) = try await RequestSessions.shared.download(
+      request, proxy: credentials.proxy)
     guard let http = response as? HTTPURLResponse, (200..<300).contains(http.statusCode) else {
       throw R2Failure(message: "下载失败，请检查权限与对象名称")
     }
@@ -281,8 +297,13 @@ struct R2Client: Sendable {
     }
     let (body, _) = try await execute("PUT", key: destination, headers: headers)
     let xml = try R2XML.decode(body)
-    guard xml.values["Code"] == nil, xml.values["ETag"]?.first?.isEmpty == false else {
+    guard xml.values["Code"] == nil, let etag = xml.values["ETag"]?.first, !etag.isEmpty else {
       throw R2Failure(message: "R2 未完成复制，请刷新后重试")
+    }
+    let (_, copied) = try await execute("HEAD", key: destination)
+    guard copied.value(forHTTPHeaderField: "ETag") == etag else {
+      throw R2Failure(
+        message: "新对象已发生变化，请刷新核对", english: "The copied object changed. Refresh and check it.")
     }
   }
   func upload(

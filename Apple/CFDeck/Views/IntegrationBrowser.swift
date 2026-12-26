@@ -8,6 +8,7 @@ private struct IntegrationAction: Identifiable {
   let fields: [(String, String)]
   var purpose = ""
   var owningResource: String? = nil
+  var selectedName = ""
 }
 struct IntegrationBrowser: View {
   let api: API
@@ -107,7 +108,9 @@ struct IntegrationBrowser: View {
                 action.title, systemImage: action.method == "DELETE" ? "trash" : "pencil",
                 role: action.method == "DELETE" ? .destructive : nil
               ) {
-                selected = action
+                var scoped = action
+                scoped.selectedName = rowName(row) + " · " + identifier
+                selected = scoped
               }.foregroundStyle(action.method == "DELETE" ? Color.red : Color.primary)
             }
           } label: {
@@ -136,7 +139,9 @@ struct IntegrationBrowser: View {
             if kind == "resend", let id = rows.last?["id"] as? String { after.append(id) }
             page += 1
             Task { await load() }
-          }.disabled(rows.isEmpty || busy || (kind == "resend" && !more))
+          }.disabled(
+            rows.isEmpty || busy || (kind == "resend" && !more)
+              || (kind == "pangolin" && rows.count < 50))
         }
       }
     }
@@ -197,7 +202,16 @@ struct IntegrationBrowser: View {
     value.addingPercentEncoding(withAllowedCharacters: .alphanumerics) ?? ""
   }
   private func rowID(_ row: [String: Any]) -> String {
-    for key in ["nodeId", "id", "resourceId", "siteId", "domainId"] {
+    if kind == "pangolin" {
+      let specific = [
+        "sites": "siteId", "private-resources": "siteResourceId",
+        "public-resources": "resourceId", "domains": "domainId",
+      ]
+      if let key = specific[active], let value = row[key], !(value is NSNull) {
+        return String(describing: value)
+      }
+    }
+    for key in ["nodeId", "id", "resourceId", "siteResourceId", "siteId", "domainId"] {
       if let value = row[key] { return String(describing: value) }
     }
     return ""
@@ -268,6 +282,13 @@ struct IntegrationBrowser: View {
       await inspectPath("/node/" + id)
     } else if kind == "resend" && active == "emails" {
       await inspectPath("/emails/" + id)
+    } else if kind == "pangolin"
+      && ["public-resources", "private-resources", "sites"].contains(active)
+    {
+      let singular =
+        active == "sites"
+        ? "site" : active == "public-resources" ? "public-resource" : "private-resource"
+      await inspectPath("/" + singular + "/" + id)
     } else {
       inspecting = safeDetails(row)
     }
@@ -292,7 +313,7 @@ struct IntegrationBrowser: View {
         path: "/org/\(escaped(resource))/public-resource",
         fields: [
           ("name", text("名称", "Name")), ("domainId", text("域名 ID", "Domain ID")),
-          ("subdomain", text("子域名", "Subdomain")),
+          ("subdomain", text("子域名（留空使用根域名）", "Subdomain (empty for root domain)")),
         ])
     }
     return nil
@@ -302,7 +323,7 @@ struct IntegrationBrowser: View {
     guard !id.isEmpty else { return [] }
     if kind == "tailscale" || kind == "headscale" {
       let path = kind == "tailscale" ? "/device/" + id : "/node/" + id
-      return [
+      var result = [
         IntegrationAction(
           title: text("重命名…", "Rename…"), method: "POST",
           path: path + (kind == "tailscale" ? "/name" : "/rename/{name}"),
@@ -321,8 +342,23 @@ struct IntegrationBrowser: View {
         IntegrationAction(
           title: text("移除设备…", "Remove device…"), method: "DELETE", path: path, fields: []),
       ]
+      if kind == "tailscale" {
+        result.insert(
+          IntegrationAction(
+            title: text("设备授权…", "Device authorization…"), method: "POST",
+            path: path + "/authorized",
+            fields: [("authorized", text("允许此设备接入", "Allow this device"))]), at: 1)
+        result.insert(
+          IntegrationAction(
+            title: text("设备标签…", "Device tags…"), method: "POST", path: path + "/tags",
+            fields: [("tags", text("标签（每行一个，留空清除）", "Tags (one per line, leave blank to clear)"))]),
+          at: 2)
+      }
+      return result
     }
     if kind == "resend" && active == "emails" {
+      guard row["last_event"] as? String == "scheduled" || row["status"] as? String == "scheduled"
+      else { return [] }
       return [
         IntegrationAction(
           title: text("修改发送时间…", "Reschedule…"), method: "PATCH", path: "/emails/" + id,
@@ -331,6 +367,29 @@ struct IntegrationBrowser: View {
           title: text("取消发送…", "Cancel send…"), method: "POST", path: "/emails/" + id + "/cancel",
           fields: [], purpose: "schedule"),
       ]
+    }
+    if kind == "pangolin" && ["private-resources", "sites"].contains(active) {
+      let path = (active == "sites" ? "/site/" : "/private-resource/") + id
+      var result = [
+        IntegrationAction(
+          title: text("重命名…", "Rename…"), method: "POST", path: path,
+          fields: [
+            (
+              "name",
+              text(
+                active == "sites" ? "站点名称" : "资源名称",
+                active == "sites" ? "Site name" : "Resource name")
+            )
+          ]),
+        IntegrationAction(title: text("删除…", "Delete…"), method: "DELETE", path: path, fields: []),
+      ]
+      if active == "private-resources" {
+        result.insert(
+          IntegrationAction(
+            title: text("启用状态…", "Enabled status…"), method: "POST", path: path,
+            fields: [("enabled", text("启用", "Enabled"))]), at: 1)
+      }
+      return result
     }
     if kind == "pangolin" && active == "public-resources" {
       let path = "/public-resource/" + id
@@ -357,8 +416,8 @@ struct IntegrationBrowser: View {
           path: "/target/{targetId}", fields: [("targetId", text("目标 ID", "Target ID"))],
           owningResource: id),
         IntegrationAction(
-          title: text("暂停资源…", "Pause resource…"), method: "POST", path: path,
-          fields: [("enabled", text("启用状态 true/false", "Enabled true/false"))]),
+          title: text("启用状态…", "Enabled status…"), method: "POST", path: path,
+          fields: [("enabled", text("启用", "Enabled"))]),
         IntegrationAction(
           title: text("删除资源…", "Delete resource…"), method: "DELETE", path: path, fields: []),
       ]
@@ -373,14 +432,24 @@ private struct IntegrationEdit: View {
   let refresh: () async -> Void
   @Environment(\.dismiss) private var dismiss
   @State private var values: [String: String] = [:]
-  @State private var confirmation = false
+  @State private var reviewing = false
   @State private var busy = false
   @State private var error: String?
   @State private var snapshot: [String: Any]?
   @State private var routeSnapshot: [String: Any]?
   @State private var loading = false
+  @State private var submitted = false
+  @State private var receiptPath: String?
+  @State private var receiptExpected: [String: Any] = [:]
+  @State private var receiptDelete = false
+  private var isTarget: Bool { action.path.hasPrefix("/target/") }
+  private var targetPath: String? {
+    guard let number = Int(values["targetId"] ?? ""), number > 0 else { return nil }
+    return "/target/" + String(number)
+  }
   private var identityPath: String? {
-    if action.path.hasPrefix("/target/") || action.method == "PUT"
+    if isTarget { return targetPath }
+    if action.method == "PUT"
       || (action.path == "/emails" && action.method == "POST")
     {
       return nil
@@ -394,57 +463,144 @@ private struct IntegrationEdit: View {
     NavigationStack {
       Form {
         ReadOnlyNotice(api: api)
+        if !action.selectedName.isEmpty { Text(action.selectedName).font(.callout) }
         Section {
           ForEach(action.fields, id: \.0) { key, title in
-            TextField(
-              title, text: Binding(get: { values[key] ?? "" }, set: { values[key] = $0 }),
-              axis: key == "text" || key == "routes" ? .vertical : .horizontal
-            ).textInputAutocapitalization(.never).autocorrectionDisabled()
+            if ["enabled", "authorized"].contains(key) {
+              Toggle(
+                title,
+                isOn: Binding(
+                  get: { values[key] == "true" }, set: { values[key] = $0 ? "true" : "false" }))
+            } else {
+              LabeledContent(title) {
+                TextField(
+                  title, text: Binding(get: { values[key] ?? "" }, set: { values[key] = $0 }),
+                  axis: ["text", "routes", "tags"].contains(key) ? .vertical : .horizontal
+                ).multilineTextAlignment(.trailing).textInputAutocapitalization(.never)
+                  .autocorrectionDisabled()
+              }
+            }
+          }
+        }.disabled(submitted || busy || loading)
+        if isTarget && !submitted {
+          Button(language.hasPrefix("en") ? "Load target" : "读取目标") { Task { await prepare() } }
+            .disabled(loading || busy || targetPath == nil)
+        }
+        if let error {
+          Text(error).foregroundStyle(.red)
+          if !submitted && !isTarget && identityPath != nil && snapshot == nil {
+            Button(language.hasPrefix("en") ? "Retry loading" : "重新读取") { Task { await prepare() } }
+              .disabled(loading || busy)
           }
         }
-        Section {
-          Text(action.path).font(.caption.monospaced()).textSelection(.enabled)
-          Toggle(language.hasPrefix("en") ? "Confirm this change" : "确认执行此修改", isOn: $confirmation)
+        if submitted && receiptPath != nil {
+          Button(language.hasPrefix("en") ? "Check result" : "核对结果") {
+            Task { await verifyResult() }
+          }
+          .disabled(busy || receiptPath == nil)
         }
-        if let error { Text(error).foregroundStyle(.red) }
       }.navigationTitle(action.title.replacingOccurrences(of: "…", with: ""))
+        .onChange(of: values["targetId"]) { _, _ in
+          if !submitted {
+            snapshot = nil
+            error = nil
+          }
+        }
         .toolbar {
           ToolbarItem(placement: .cancellationAction) {
-            Button(language.hasPrefix("en") ? "Cancel" : "取消") { dismiss() }.disabled(busy)
+            Button(
+              submitted
+                ? (language.hasPrefix("en") ? "Done" : "完成")
+                : (language.hasPrefix("en") ? "Cancel" : "取消")
+            ) { dismiss() }.disabled(busy)
           }
           ToolbarItem(placement: .confirmationAction) {
             WriteButton(
-              api: api, title: language.hasPrefix("en") ? "Save" : "保存", icon: "checkmark"
-            ) { Task { await save() } }.disabled(
-              busy || loading || !confirmation
-                || (identityPath != nil && snapshot == nil))
+              api: api, title: commitTitle, icon: action.method == "DELETE" ? "trash" : "checkmark"
+            ) {
+              do {
+                _ = try IntegrationPayload.prepare(
+                  fields: action.fields.map(\.0), values: values, path: action.path,
+                  method: action.method)
+                reviewing = true
+              } catch { self.error = error.localizedDescription }
+            }.disabled(busy || loading || submitted)
           }
         }
-    }.task { await prepare() }
+    }
+    .interactiveDismissDisabled(busy)
+    .task { await prepare() }
+    .alert(language.hasPrefix("en") ? "Confirm changes" : "确认修改", isPresented: $reviewing) {
+      Button(language.hasPrefix("en") ? "Cancel" : "取消", role: .cancel) {}
+      Button(
+        commitTitle,
+        role: action.method == "DELETE" ? .destructive : nil
+      ) {
+        Task { await save() }
+      }
+    } message: {
+      Text(reviewSummary)
+    }
+  }
+  private var commitTitle: String {
+    let en = language.hasPrefix("en")
+    if action.method == "DELETE" { return en ? "Delete" : "删除" }
+    if action.path == "/emails" { return en ? "Send" : "发送" }
+    if action.path.hasSuffix("/cancel") { return en ? "Cancel send" : "取消发送" }
+    return en ? "Save" : "保存"
+  }
+  private var reviewSummary: String {
+    let en = language.hasPrefix("en")
+    var lines = [action.title.replacingOccurrences(of: "…", with: ""), action.selectedName]
+    for (key, label) in action.fields where key != "text" {
+      let value = values[key] ?? ""
+      let detail: String
+      if ["authorized", "enabled"].contains(key) {
+        detail = value == "true" ? (en ? "On" : "开启") : (en ? "Off" : "关闭")
+      } else if ["tags", "routes"].contains(key) && value.trimmed.isEmpty {
+        detail = en ? "Clear all" : "全部清除"
+      } else {
+        detail = String(value.prefix(160))
+      }
+      if !detail.isEmpty { lines.append(label + " · " + detail) }
+    }
+    return lines.filter { !$0.isEmpty }.joined(separator: "\n")
   }
   private func unwrap(_ data: Data) throws -> [String: Any] {
     guard let json = try JSONSerialization.jsonObject(with: data) as? [String: Any] else {
       throw DeckError.unexpected
     }
     let body = json["data"] as? [String: Any] ?? json
-    return body["node"] as? [String: Any] ?? body["device"] as? [String: Any] ?? body["resource"]
-      as? [String: Any] ?? body
+    return body["node"] as? [String: Any] ?? body["device"] as? [String: Any]
+      ?? body["target"] as? [String: Any] ?? body["resource"] as? [String: Any] ?? body
   }
   private func stable(_ value: [String: Any]) -> [String: Any] {
     let keys: Set<String> = [
       "id", "nodeId", "resourceId", "name", "givenName", "hostname", "expiry", "approvedRoutes",
       "approved_routes", "enabled", "domainId", "ip", "port", "siteId", "method", "scheduled_at",
-      "last_event",
+      "last_event", "authorized", "tags", "subdomain", "mode", "destination", "destinationPort",
+      "siteResourceId",
     ]
-    return value.filter { keys.contains($0.key) }
+    return value.filter {
+      keys.contains($0.key) || (isTarget && IntegrationPayload.targetKeys.contains($0.key))
+    }
   }
   @MainActor private func prepare() async {
+    guard !submitted, !loading, !busy else { return }
     loading = true
+    snapshot = nil
+    error = nil
     defer { loading = false }
     do {
       guard let target = identityPath else { return }
       let current = try unwrap(await api.request("GET", target, purpose: action.purpose))
-      snapshot = current
+      if isTarget {
+        guard let id = targetPath?.split(separator: "/").last.map(String.init),
+          String(describing: current["targetId"] ?? current["id"] ?? "") == id,
+          action.owningResource.map({ String(describing: current["resourceId"] ?? "") == $0 })
+            ?? true
+        else { throw DeckError.conflict }
+      }
       if action.path.hasSuffix("/routes") && action.path.hasPrefix("/device/") {
         let raw = try unwrap(await api.request("GET", target + "/routes"))
         routeSnapshot = raw
@@ -457,19 +613,32 @@ private struct IntegrationEdit: View {
       if action.fields.contains(where: { $0.0 == "name" }) {
         values["name"] = current["givenName"] as? String ?? current["name"] as? String ?? ""
       }
-      if action.fields.contains(where: { $0.0 == "enabled" }) {
-        values["enabled"] = (current["enabled"] as? Bool ?? false) ? "true" : "false"
+      for (key, _) in action.fields where key != "routes" && key != "name" && key != "targetId" {
+        if ["enabled", "authorized"].contains(key), let value = current[key] as? Bool {
+          values[key] = value ? "true" : "false"
+        } else if let value = current[key] as? [String] {
+          values[key] = value.joined(separator: "\n")
+        } else if let value = current[key] {
+          values[key] = String(describing: value)
+        }
       }
+      snapshot = current
     } catch { self.error = error.localizedDescription }
   }
   @MainActor private func save() async {
+    guard !busy, !submitted else { return }
     busy = true
     defer { busy = false }
     do {
       guard api.allowWrites else { throw DeckError.denied }
+      var checkedResource: [String: Any]?
       if let target = identityPath {
-        guard let snapshot else { throw DeckError.unexpected }
+        guard let snapshot else {
+          throw DeckError(
+            "无法核对原设置，请重新读取后保存", "Unable to verify the original settings. Reload and save again.")
+        }
         let latest = try unwrap(await api.request("GET", target, purpose: action.purpose))
+        checkedResource = latest
         guard NSDictionary(dictionary: stable(latest)).isEqual(to: stable(snapshot)) else {
           throw DeckError.conflict
         }
@@ -480,44 +649,10 @@ private struct IntegrationEdit: View {
           }
         }
       }
-      var payload: [String: Any] = [:]
-      var path = action.path
-      for (key, _) in action.fields {
-        let value = (values[key] ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
-        if key == "scheduled_at" && value.isEmpty { continue }
-        guard !value.isEmpty || key == "routes" else {
-          throw NSError(
-            domain: "CFDeck", code: 1,
-            userInfo: [
-              NSLocalizedDescriptionKey: language.hasPrefix("en")
-                ? "Complete all fields" : "请填写完整字段"
-            ])
-        }
-        if path.contains("{\(key)}") {
-          path = path.replacingOccurrences(
-            of: "{\(key)}",
-            with: value.addingPercentEncoding(withAllowedCharacters: .alphanumerics) ?? "")
-          continue
-        }
-        if ["port", "siteId", "domainId"].contains(key) {
-          guard let number = Int(value), number > 0 else {
-            throw NSError(
-              domain: "CFDeck", code: 1, userInfo: [NSLocalizedDescriptionKey: "\(key) 需要正整数"])
-          }
-          payload[key] = number
-        } else if key == "to" || key == "routes" {
-          payload[key] = value.components(separatedBy: .newlines).filter { !$0.isEmpty }
-        } else if key == "enabled" {
-          guard value == "true" || value == "false" else {
-            throw NSError(
-              domain: "CFDeck", code: 1,
-              userInfo: [NSLocalizedDescriptionKey: "enabled 需要 true 或 false"])
-          }
-          payload[key] = value == "true"
-        } else {
-          payload[key] = value
-        }
-      }
+      let prepared = try IntegrationPayload.prepare(
+        fields: action.fields.map(\.0), values: values, path: action.path, method: action.method)
+      var payload = prepared.body
+      let path = prepared.path
       if let routes = payload["routes"] as? [String] {
         let advertised =
           routeSnapshot?["advertisedRoutes"] as? [String] ?? snapshot?["availableRoutes"]
@@ -528,38 +663,90 @@ private struct IntegrationEdit: View {
           }
         }
       }
-      if action.path.contains("public-resource") && action.method == "PUT" {
-        payload["mode"] = "http"
-      }
       if action.path.hasSuffix("/target") { payload["enabled"] = true }
-      if action.path.hasPrefix("/target/") {
-        let currentData = try await api.request("GET", path)
-        let json = try JSONSerialization.jsonObject(with: currentData) as? [String: Any]
-        let data = json?["data"] as? [String: Any]
-        let current = data?["target"] as? [String: Any] ?? data ?? json ?? [:]
-        guard current["targetId"] != nil || current["id"] != nil else {
-          throw NSError(
-            domain: "CFDeck", code: 1, userInfo: [NSLocalizedDescriptionKey: "无法验证目标身份"])
+      if isTarget {
+        guard let snapshot, let id = targetPath?.split(separator: "/").last.map(String.init) else {
+          throw DeckError("请先读取目标后再保存", "Load the target before saving.")
         }
-        if let expected = action.owningResource,
-          String(describing: current["resourceId"] ?? "") != expected
-        {
-          throw NSError(
-            domain: "CFDeck", code: 1, userInfo: [NSLocalizedDescriptionKey: "目标不属于所选公共资源"])
-        }
+        guard let current = checkedResource else { throw DeckError.conflict }
         if action.method == "POST" {
-          var merged = current
-          for (key, value) in payload { merged[key] = value }
-          for key in ["targetId", "id", "resourceId", "createdAt", "updatedAt"] {
-            merged.removeValue(forKey: key)
-          }
-          payload = merged
+          payload = try IntegrationPayload.targetUpdate(
+            payload, expected: snapshot, current: current,
+            id: id, resource: action.owningResource)
+        } else {
+          guard String(describing: current["targetId"] ?? current["id"] ?? "") == id,
+            NSDictionary(dictionary: stable(current)).isEqual(to: stable(snapshot))
+          else { throw DeckError.conflict }
         }
       }
       let body = payload.isEmpty ? nil : try JSONSerialization.data(withJSONObject: payload)
-      _ = try await api.request(action.method, path, body: body, purpose: action.purpose)
+      receiptPath = identityPath
+      receiptExpected = payload
+      receiptDelete = action.method == "DELETE"
+      if let name = values["name"], !name.isEmpty { receiptExpected["name"] = name }
+      if action.path.hasSuffix("/cancel") { receiptExpected = ["last_event": "canceled"] }
+      if action.path.hasSuffix("/routes") { receiptPath = (identityPath ?? "") + "/routes" }
+      submitted = true
+      do {
+        let response = try await api.request(
+          action.method, path, body: body, purpose: action.purpose)
+        if action.method == "PUT" || action.path == "/emails" {
+          let result = try unwrap(response)
+          if path == "/emails", let id = result["id"] as? String, !id.isEmpty {
+            receiptPath = "/emails/" + id.segment
+          } else if path.hasSuffix("/target"), let id = result["targetId"] ?? result["id"] {
+            receiptPath = "/target/" + String(describing: id).segment
+          } else if path.hasSuffix("/public-resource"),
+            let id = result["resourceId"] ?? result["id"]
+          {
+            receiptPath = "/public-resource/" + String(describing: id).segment
+          }
+        }
+      } catch let failure as DeckError {
+        if let status = failure.status, (400..<500).contains(status), status != 408 {
+          submitted = false
+        }
+        throw failure
+      }
+      busy = false
+      await verifyResult()
+    } catch {
+      self.error =
+        submitted
+        ? (language.hasPrefix("en")
+          ? "Request sent. The result is unconfirmed. Check the result or refresh the list before trying again."
+          : "请求已发送，结果尚未确认。请核对结果或刷新列表后再操作。")
+        : error.localizedDescription
+    }
+  }
+
+  @MainActor private func verifyResult() async {
+    guard submitted, !busy else { return }
+    busy = true
+    defer { busy = false }
+    do {
+      guard let path = receiptPath else { throw DeckError.unexpected }
+      if receiptDelete {
+        do {
+          _ = try await api.request("GET", path, purpose: action.purpose)
+          throw DeckError.unexpected
+        } catch let failure as DeckError where failure.status == 404 {}
+      } else {
+        let purpose = action.path == "/emails" ? "observe" : action.purpose
+        let actual = try unwrap(await api.request("GET", path, purpose: purpose))
+        guard
+          IntegrationPayload.observed(
+            actual, matches: receiptExpected,
+            deviceName: action.path.hasPrefix("/device/") && action.path.hasSuffix("/name"))
+        else { throw DeckError.unexpected }
+      }
       await refresh()
       dismiss()
-    } catch { self.error = error.localizedDescription }
+    } catch {
+      self.error =
+        language.hasPrefix("en")
+        ? "Request sent. The result is unconfirmed. Check the result or refresh the list before trying again."
+        : "请求已发送，结果尚未确认。请核对结果或刷新列表后再操作。"
+    }
   }
 }
