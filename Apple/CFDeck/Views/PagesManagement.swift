@@ -16,7 +16,10 @@ struct PagesManagement: View {
         NavigationLink(l.t("环境变量与密钥", "Environment variables & secrets")) {
           PagesVariables(controls: controls)
         }
-        NavigationLink(l.t("Functions 与资源绑定", "Functions & resource bindings")) {
+        NavigationLink(l.t("资源绑定", "Resource bindings")) {
+          PagesBindings(controls: controls)
+        }
+        NavigationLink(l.t("Functions 兼容性", "Functions compatibility")) {
           PagesFunctionsSettings(controls: controls)
         }
         NavigationLink(l.t("构建与部署设置", "Build & deployment settings")) {
@@ -163,7 +166,8 @@ private struct PagesVariableEditor: View {
       Form {
         ReadOnlyNotice(api: controls.api)
         Section(l.t("变量", "Variable")) {
-          TextField(l.t("名称", "Name"), text: $name).textInputAutocapitalization(.never)
+          Text(l.t("变量名", "Variable name")).font(.caption).foregroundStyle(.secondary)
+          TextField(l.t("变量名", "Variable name"), text: $name).textInputAutocapitalization(.never)
             .autocorrectionDisabled()
             .disabled(!item.creating)
           Toggle(l.t("作为密钥保存", "Store as secret"), isOn: $secret)
@@ -171,6 +175,7 @@ private struct PagesVariableEditor: View {
           if secret {
             SecureField(l.t("新密钥值", "New secret value"), text: $value)
           } else {
+            Text(l.t("变量值", "Value")).font(.caption).foregroundStyle(.secondary)
             TextField(l.t("值", "Value"), text: $value, axis: .vertical).textInputAutocapitalization(
               .never
             ).autocorrectionDisabled()
@@ -184,14 +189,14 @@ private struct PagesVariableEditor: View {
           WriteButton(api: controls.api, title: l.t("保存…", "Save…"), icon: "checkmark") {
             confirmSave = true
           }.disabled(
-              name.trimmed.isEmpty || (secret && value.isEmpty))
-            if !item.creating {
+            name.trimmed.isEmpty || (secret && value.isEmpty))
+          if !item.creating {
             WriteButton(api: controls.api, title: l.t("删除变量…", "Delete variable…"), icon: "trash") {
               confirmDelete = true
             }
             .foregroundStyle(.red)
-            }
           }
+        }
       }
       .disabled(busy)
       .navigationTitle(item.creating ? l.t("添加变量", "Add variable") : item.name)
@@ -253,29 +258,43 @@ struct PagesBuildSettings: View {
       }
       if snapshot != nil {
         Section(l.t("构建设置", "Build settings")) {
-          TextField(l.t("生产分支", "Production branch"), text: $branch)
-          TextField(l.t("构建命令", "Build command"), text: $command)
-          TextField(l.t("输出目录", "Output directory"), text: $output)
-          TextField(l.t("根目录", "Root directory"), text: $root)
+          LabeledContent(l.t("生产分支", "Production branch")) {
+            TextField(l.t("生产分支", "Production branch"), text: $branch).multilineTextAlignment(
+              .trailing)
+          }
+          LabeledContent(l.t("构建命令", "Build command")) {
+            TextField(l.t("构建命令", "Build command"), text: $command).multilineTextAlignment(
+              .trailing)
+          }
+          LabeledContent(l.t("输出目录", "Output directory")) {
+            TextField(l.t("输出目录", "Output directory"), text: $output).multilineTextAlignment(
+              .trailing)
+          }
+          LabeledContent(l.t("根目录", "Root directory")) {
+            TextField(l.t("根目录", "Root directory"), text: $root).multilineTextAlignment(.trailing)
+          }
           Toggle(l.t("构建缓存", "Build caching"), isOn: $caching)
           WriteButton(api: controls.api, title: l.t("保存设置…", "Save settings…"), icon: "checkmark") {
             pending = "save"
           }
         }
-          if ["github", "gitlab"].contains(snapshot?["source"]["type"].string ?? "") {
-            Section(l.t("从 Git 部署", "Deploy from Git")) {
-              TextField(l.t("Git 分支", "Git branch"), text: $deployBranch)
+        if ["github", "gitlab"].contains(snapshot?["source"]["type"].string ?? "") {
+          Section(l.t("从 Git 部署", "Deploy from Git")) {
+            LabeledContent(l.t("Git 分支", "Git branch")) {
+              TextField(l.t("Git 分支", "Git branch"), text: $deployBranch).multilineTextAlignment(
+                .trailing)
+            }
             WriteButton(
               api: controls.api, title: l.t("部署分支…", "Deploy branch…"), icon: "arrow.up.doc"
             ) { pending = "deploy" }.disabled(
-                deployBranch.trimmed.isEmpty)
-            }
+              deployBranch.trimmed.isEmpty)
           }
-          Section {
+        }
+        Section {
           WriteButton(api: controls.api, title: l.t("清除构建缓存…", "Purge build cache…"), icon: "trash")
           { pending = "purge" }
           .foregroundStyle(.red)
-          }
+        }
       }
       if !status.isEmpty { Section { Text(status).foregroundStyle(.secondary) } }
     }
@@ -287,7 +306,12 @@ struct PagesBuildSettings: View {
       isPresented: Binding(get: { pending != nil }, set: { if !$0 { pending = nil } }),
       titleVisibility: .visible, presenting: pending
     ) { action in
-      Button(l.t("继续", "Continue"), role: action == "purge" ? .destructive : nil) {
+      Button(
+        action == "purge"
+          ? l.t("清除缓存", "Purge cache")
+          : action == "deploy" ? l.t("部署", "Deploy") : l.t("保存", "Save"),
+        role: action == "purge" ? .destructive : nil
+      ) {
         Task { await apply(action) }
       }
     } message: { action in
@@ -418,11 +442,6 @@ private struct PagesFunctionsSettings: View {
   @State private var error: String?
   @State private var confirm = false
   @State private var status = ""
-  private let bindingTypes = [
-    "d1_databases", "kv_namespaces", "r2_buckets", "services", "durable_object_namespaces",
-    "ai_bindings", "analytics_engine_datasets", "hyperdrive_bindings", "queue_producers",
-    "vectorize_bindings", "browsers", "mtls_certificates",
-  ]
   var body: some View {
     Form {
       ReadOnlyNotice(api: controls.api)
@@ -441,32 +460,19 @@ private struct PagesFunctionsSettings: View {
       }
       if snapshot != nil {
         Section(l.t("兼容性", "Compatibility")) {
-          TextField("YYYY-MM-DD", text: $date)
+          LabeledContent(l.t("兼容日期", "Compatibility date")) { TextField("YYYY-MM-DD", text: $date) }
+          Text(l.t("兼容性标记", "Compatibility flags")).font(.caption).foregroundStyle(.secondary)
           TextField(
             l.t("兼容性标记，每行一个", "Compatibility flags, one per line"), text: $flags, axis: .vertical)
           WriteButton(api: controls.api, title: l.t("保存…", "Save…"), icon: "checkmark") {
             confirm = true
           }
         }
-        ForEach(bindingTypes, id: \.self) { kind in
-          let bindings = snapshot?["deployment_configs"][environment.rawValue][kind].fields ?? [:]
-          if !bindings.isEmpty {
-            Section(kind.replacingOccurrences(of: "_", with: " ")) {
-              ForEach(bindings.keys.sorted(), id: \.self) { name in
-                VStack(alignment: .leading, spacing: 3) {
-                  Text(name).font(.body.monospaced())
-                  Text((bindings[name] ?? .null).redacted.pretty).font(.caption.monospaced())
-                    .textSelection(.enabled)
-                }
-              }
-            }
-          }
-        }
       }
       if !status.isEmpty { Text(status).foregroundStyle(.secondary) }
     }
     .textInputAutocapitalization(.never).autocorrectionDisabled().disabled(busy)
-    .navigationTitle(l.t("Functions 与资源绑定", "Functions & resource bindings"))
+    .navigationTitle(l.t("Functions 兼容性", "Functions compatibility"))
     .task { await load() }.refreshable { await load() }
     .onChange(of: environment) { _, _ in populate() }
     .confirmationDialog(
