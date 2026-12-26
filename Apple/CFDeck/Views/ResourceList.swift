@@ -3,19 +3,21 @@ import SwiftUI
 struct ResourceList: View {
   let account: Account
   let endpoint: Endpoint
-  var mail: API?
   @Environment(\.locale) private var l
+  @Environment(\.horizontalSizeClass) private var width
   @State private var query = ""
   @State private var rows: [JSON] = []
   @State private var adding = false
   @State private var error = ""
   @State private var page = 0
+  @State private var total: Int?
+  @State private var shortcut: JSON?
+  @State private var visitedProject: JSON?
   @State private var cursor: String?
   @State private var more = false
   @State private var busy = false
   private var kind: Resource { endpoint.kind }
   private var subtitle: String {
-    if mail != nil { return l.t("选择收件域名", "Choose a receiving domain") }
     switch kind {
     case .zones: return l.t("DNS、证书与路由", "DNS, certificates and routes")
     case .registrar: return l.t("到期时间与自动续费", "Expiration and auto-renewal")
@@ -29,7 +31,9 @@ struct ResourceList: View {
   private var filtered: [JSON] {
     guard !query.isEmpty else { return rows }
     return rows.filter {
-      (kind.title($0) + " " + kind.subtitle($0)).localizedCaseInsensitiveContains(query)
+      let info = ResourcePresentation(kind: kind, row: $0, locale: l)
+      return [kind.title($0), kind.subtitle($0), info.description, info.state?.0 ?? ""]
+        .contains { $0.localizedCaseInsensitiveContains(query) }
     }
   }
   private struct IdentifiedRow: Identifiable {
@@ -59,19 +63,13 @@ struct ResourceList: View {
     }
   }
   @ViewBuilder private var addButton: some View {
-    if kind.create != nil
-      && (mail == nil || (page > 0 && rows.isEmpty && account.api(.domains) != nil))
-    {
+    if kind.create != nil {
       WriteButton(api: endpoint.api, title: addTitle, resume: true) { adding = true }
         .disabled(busy)
     }
   }
   @ViewBuilder private var relatedAction: some View {
-    if mail != nil && rows.isEmpty && account.api(.domains) == nil {
-      NavigationLink(l.t("配置站点凭证", "Set up site credentials")) {
-        ConfigureAccount(account: account, feature: Product.domains.rawValue)
-      }
-    } else if kind == .pageBuilds {
+    if kind == .pageBuilds {
       NavigationLink(l.t("构建与部署设置", "Build & deployment settings")) {
         PagesBuildSettings(
           controls: PagesControls(
@@ -88,7 +86,50 @@ struct ResourceList: View {
       }
     }
   }
+  private var quickLink: (String, String)? {
+    switch kind {
+    case .workers, .scripts: return (l.t("版本", "Versions"), "clock.arrow.circlepath")
+    case .pages: return (l.t("部署", "Deployments"), "arrow.up.doc")
+    case .buckets:
+      return account.connections[.r2] != nil ? (l.t("文件", "Files"), "folder") : (l.t("存储策略", "Policies"), "list.bullet.rectangle")
+    case .gateways: return (l.t("请求日志", "Logs"), "list.bullet.rectangle")
+    default: return nil
+    }
+  }
+
+  @ViewBuilder private func quickDestination(_ item: JSON) -> some View {
+    if kind == .buckets {
+      if account.connections[.r2] != nil { FilesLink(account: account, bucket: kind.identifier(item)) }
+      else { BucketPolicy(api: endpoint.api, bucket: kind.identifier(item), accountID: account.accountID) }
+    } else if let child = endpoint.shortcut(for: item) {
+      ResourceList(account: account, endpoint: child)
+        .onAppear { if kind == .pages { visitedProject = item } }
+    } else {
+      ContentUnavailableView(l.t("资源标识缺失，请刷新列表", "Missing resource ID. Refresh the list."),
+        systemImage: "exclamationmark.triangle")
+    }
+  }
+
+  @ViewBuilder private func rowLink(_ item: JSON) -> some View {
+    NavigationLink {
+      ResourceDetail(account: account, endpoint: endpoint, row: item) {
+        visitedProject = nil
+        if [.workers, .pages, .scripts].contains(kind) { query = "" }
+        Task { await load() }
+      }.onAppear { if kind == .pages { visitedProject = item } }
+    } label: {
+      ResourceListLabel(kind: kind, row: item)
+    }
+    .accessibilityIdentifier(kind.title(item))
+  }
+
+  private func quickButton(_ item: JSON, _ link: (String, String)) -> some View {
+    Button(link.0, systemImage: link.1) { shortcut = item }
+      .accessibilityIdentifier("shortcut-" + kind.identifier(item))
+  }
+
   var body: some View {
+    let matches = identified
     List {
       if !error.isEmpty {
         Section {
@@ -96,36 +137,41 @@ struct ResourceList: View {
           Button(l.t("重试", "Retry")) { Task { await load() } }
         }
       }
-      if mail == nil && (kind.canDelete || kind.create != nil || kind.update != nil) {
+      if kind.canDelete || kind.create != nil || kind.update != nil {
         ReadOnlyNotice(api: endpoint.api)
       }
       if (!rows.isEmpty || (kind == .versions && !error.isEmpty)) && query.isEmpty { relatedAction }
-      ForEach(identified) { entry in
+      if !rows.isEmpty {
+        Section {
+          ListMetricStrip(metrics: kind.listMetrics(rows, more: more, total: total, locale: l))
+        } footer: {
+          if !query.isEmpty { Text(l.t("匹配 \(matches.count) 项", "\(matches.count) matches")) }
+          if more { Text(l.t("分类统计仅含已载入的资源", "Counts by status cover loaded resources.")) }
+        }
+      }
+      ForEach(matches) { entry in
         let item = entry.value
-        NavigationLink {
-          if let mail {
-            EmailRouting(api: mail, accountID: account.accountID, zone: item.zone)
-          } else {
-            ResourceDetail(account: account, endpoint: endpoint, row: item) {
-              if [.workers, .pages, .scripts].contains(kind) { query = "" }
-              Task { await load() }
-            }
+        HStack(spacing: 14) {
+          rowLink(item)
+          if width == .regular, let quickLink {
+            quickButton(item, quickLink).buttonStyle(.borderless).font(.callout).fixedSize()
           }
-        } label: {
-          VStack(alignment: .leading, spacing: 5) {
-            Text(kind.title(item)).font(.headline).lineLimit(2)
-            let sub = kind.subtitle(item)
-            if !sub.isEmpty {
-              Text(sub).font(.caption.monospacedDigit()).foregroundStyle(.secondary)
-            }
-          }.padding(.vertical, 3)
+        }
+        .contextMenu {
+          if let quickLink { quickButton(item, quickLink) }
+          Button(l.t("复制名称", "Copy name"), systemImage: "doc.on.doc") {
+            UIPasteboard.general.string = kind.title(item)
+          }
+        }
+        .swipeActions(edge: .leading, allowsFullSwipe: false) {
+          if let quickLink { quickButton(item, quickLink).tint(.blue) }
         }
       }
       if busy {
         ProgressView().frame(maxWidth: .infinity)
       } else if more {
         Button(l.t("载入更多", "Load more")) { Task { await load(next: true) } }
-      } else if filtered.isEmpty && error.isEmpty && page > 0 {
+      } else if matches.isEmpty && error.isEmpty && page > 0 {
         if query.isEmpty {
           EmptyResource(title: l.t("暂无资源", "No resources"), systemImage: "tray") {
             addButton
@@ -136,20 +182,39 @@ struct ResourceList: View {
         }
       }
     }
-    .navigationTitle(
-      mail == nil ? l.t(kind.label.0, kind.label.1) : l.t("选择邮件域名", "Choose email domain")
-    )
+    .navigationTitle(l.t(kind.label.0, kind.label.1))
+    .navigationDestination(item: $shortcut) { quickDestination($0) }
     .navigationSubtitle(subtitle)
     .searchable(text: $query, prompt: l.t("搜索已载入的资源", "Search loaded resources"))
     .refreshable { await load() }
-    .task { if page == 0 { await load() } }
+    .task {
+      if page == 0 { await load() }
+      else if let visitedProject { await refreshProject(visitedProject) }
+    }
     .toolbar {
       Button(l.t("刷新", "Refresh"), systemImage: "arrow.clockwise") { Task { await load() } }
         .disabled(busy)
-      if mail == nil { addButton.accessibilityIdentifier("addResource") }
+      addButton.accessibilityIdentifier("addResource")
     }
     .sheet(isPresented: $adding) {
       ResourceEditor(endpoint: endpoint, row: nil) { Task { await load() } }
+    }
+  }
+  // 从部署记录返回时仅刷新该项目，不丢失已加载的其他页。
+  private func refreshProject(_ row: JSON) async {
+    guard !busy, kind == .pages else { return }
+    busy = true
+    defer { busy = false }
+    do {
+      let updated = try await endpoint.api.json("GET", endpoint.itemPath(row))
+      guard !Task.isCancelled, let index = rows.firstIndex(of: row) else { return }
+      guard kind.identifier(updated) == kind.identifier(row),
+        row["id"] == .null || updated["id"] == row["id"] else { throw DeckError.conflict }
+      rows[index] = updated
+      error = ""
+      visitedProject = nil
+    } catch {
+      if !Task.isCancelled { self.error = error.localizedDescription }
     }
   }
   private func load(next: Bool = false) async {
@@ -167,6 +232,8 @@ struct ResourceList: View {
       more =
         value.more && (!next || result.count > rows.count)
         && (!next || cursor == nil || cursor != value.cursor)
+      total = value.total
+      if !next { visitedProject = nil }
       rows = result
       cursor = value.cursor
       page = number
@@ -184,7 +251,7 @@ struct ResourceList: View {
 }
 
 extension JSON {
-  fileprivate var zone: Zone {
+  var zone: Zone {
     Zone(id: self["id"].string, name: self["name"].string, status: self.fields["status"]?.string)
   }
 }
@@ -194,6 +261,7 @@ struct ResourceDetail: View {
   let endpoint: Endpoint
   let row: JSON
   let changed: () -> Void
+  var registration: JSON? = nil
   @Environment(\.locale) private var l
   @Environment(\.dismiss) private var dismiss
   @State private var edit = false
@@ -310,6 +378,12 @@ struct ResourceDetail: View {
     case .zones:
       Section {
         NavigationLink(l.t("DNS 记录", "DNS records")) { DNSBrowser(api: api, zone: item.zone) }
+        if let registration, let registrar = account.api(.registrar) {
+          NavigationLink(l.t("域名注册与续费", "Registration & renewal")) {
+            ResourceDetail(account: account, endpoint: Endpoint(.registrar, api: registrar),
+              row: registration, changed: changed)
+          }
+        }
         NavigationLink("SSL/TLS") { SSLSettings(api: api, zone: item.zone) }
         NavigationLink(l.t("邮件路由", "Email routing")) {
           if let mail = account.api(.email) {
@@ -474,6 +548,7 @@ struct ResourceDetail: View {
       default: break
       }
     }
+    if ["created_on", "created_at", "modified_on", "updated_on", "updated_at", "modified_at", "deployed_on", "expires_at", "registry_expires_at"].contains(key) { return listDate(value.string, locale: l) }
     return value.display
   }
   private func revision() async throws -> JSON {

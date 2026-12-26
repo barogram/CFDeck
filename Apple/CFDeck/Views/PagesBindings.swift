@@ -45,6 +45,15 @@ struct PagesBindings: View {
       }
       if busy { ProgressView() }
       if let project, error == nil {
+        ListMetricStrip(metrics: [
+          (l.t("绑定", "Bindings"), count.formatted()),
+          (
+            l.t("资源类型", "Resource types"),
+            PagesBindingKind.allCases.filter {
+              ((try? $0.entries(in: project, environment: environment).count) ?? 0) > 0
+            }.count.formatted()
+          ),
+        ])
         ForEach(PagesBindingKind.allCases) { kind in
           let entries = (try? kind.entries(in: project, environment: environment)) ?? [:]
           if !entries.isEmpty {
@@ -80,6 +89,7 @@ struct PagesBindings: View {
       }
     }
     .navigationTitle(l.t("Functions 资源绑定", "Functions resource bindings"))
+    .navigationSubtitle(l.t("按生产与预览环境管理资源", "Resources for production and preview"))
     .task { await load() }.refreshable { await load() }
     .toolbar { addButton }
     .sheet(item: $selected) { item in

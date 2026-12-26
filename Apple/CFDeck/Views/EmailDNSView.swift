@@ -25,6 +25,11 @@ struct EmailDNSView: View {
       ReadOnlyNotice(api: mail)
       if let dns, dns.permission !== mail.permission { ReadOnlyNotice(api: dns) }
       if let snapshot, let dns {
+        ListMetricStrip(metrics: [
+          (l.t("邮件路由", "Routing"), snapshot.enabled ? l.t("已启用", "Enabled") : l.t("已停用", "Disabled")),
+          (l.t("所需记录", "Required records"), snapshot.required.count.formatted()),
+          (l.t("现有 MX 与 SPF", "Current MX & SPF"), snapshot.current.count.formatted()),
+        ])
         records(l.t("所需记录", "Required records"), snapshot.required)
         records(l.t("现有 MX 与 SPF", "Current MX & SPF"), snapshot.current)
         if (try? snapshot.conflicts(in: zone.name)) != false {

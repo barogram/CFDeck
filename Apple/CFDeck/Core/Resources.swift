@@ -171,6 +171,20 @@ struct Endpoint: Sendable {
     return path + "/" + id.segment
   }
 
+  func shortcut(for row: JSON) -> Endpoint? {
+    switch kind {
+    case .scripts, .workers:
+      // Worker 元数据按 ID 寻址，脚本版本接口按名称寻址。
+      let name = kind == .workers ? row["name"].string : kind.identifier(row)
+      guard !name.isEmpty, name != ".", name != ".." else { return nil }
+      return Endpoint(.versions, api: api, parent: api.root + "/workers/scripts/" + name.segment)
+    case .pages, .gateways:
+      guard let path = try? itemPath(row) else { return nil }
+      return Endpoint(kind == .pages ? .pageBuilds : .logs, api: api, parent: path)
+    default: return nil
+    }
+  }
+
   func page(_ number: Int = 1, cursor: String? = nil) async throws -> PageResult {
     var params = query
     if [.buckets, .registrar].contains(kind) {

@@ -253,7 +253,7 @@ struct Settings: View {
   @State private var message = ""
   var body: some View {
     Form {
-      Section(l.t("账户", "Accounts")) {
+      Section(l.t("账户", "Accounts") + " · " + session.workspace.accounts.count.formatted()) {
         ForEach(session.workspace.accounts) { account in
           Button {
             editor = account
@@ -261,6 +261,9 @@ struct Settings: View {
             HStack {
               VStack(alignment: .leading) {
                 Text(account.label).foregroundStyle(.primary)
+                Text(l.t("\(account.tokens.count) 个令牌 · \(account.connections.count) 项集成",
+                  "\(account.tokens.count) tokens · \(account.connections.count) integrations"))
+                  .font(.caption).foregroundStyle(.secondary)
                 Text(account.accountID).font(.caption.monospaced()).lineLimit(1).truncationMode(
                   .middle
                 ).foregroundStyle(.secondary)
@@ -430,7 +433,7 @@ struct AccountEditor: View {
             }.disabled(busy)
           }
         } header: {
-          Text("API Token")
+          Text("API Token · " + account.tokens.count.formatted())
         } footer: {
           Text(
             l.t(

@@ -66,6 +66,17 @@ private struct PagesVariables: View {
       }
       if busy { ProgressView() }
       if project != nil && error == nil {
+        ListMetricStrip(metrics: [
+          (l.t("变量", "Variables"), variables.count.formatted()),
+          (
+            l.t("文本", "Text"),
+            variables.values.filter { $0["type"].string == "plain_text" }.count.formatted()
+          ),
+          (
+            l.t("密钥", "Secrets"),
+            variables.values.filter { $0["type"].string == "secret_text" }.count.formatted()
+          ),
+        ])
         Section {
           ForEach(variables.keys.sorted(), id: \.self) { name in
             let value = variables[name] ?? .null
@@ -99,6 +110,9 @@ private struct PagesVariables: View {
       }
     }
     .navigationTitle(l.t("环境变量与密钥", "Environment variables & secrets"))
+    .navigationSubtitle(
+      l.t("按环境配置，后续部署生效", "Environment-specific values for subsequent deployments")
+    )
     .task { await load() }.refreshable { await load() }
     .toolbar {
       WriteButton(api: controls.api, title: l.t("添加变量…", "Add variable…"), resume: true) {
@@ -386,9 +400,28 @@ private struct PagesDeploymentLogs: View {
       }
       if busy { ProgressView() }
       if let live {
+        let stages = live["stages"].items
+        ListMetricStrip(metrics: [
+          (l.t("阶段", "Stages"), stages.count.formatted()),
+          (
+            l.t("已完成", "Succeeded"),
+            stages.filter { $0["status"].string == "success" }.count.formatted()
+          ),
+          (
+            l.t("失败", "Failed"),
+            stages.filter { $0["status"].string == "failure" }.count.formatted()
+          ),
+        ])
         Section(l.t("阶段", "Stages")) {
-          ForEach(Array(live["stages"].items.enumerated()), id: \.offset) { _, stage in
-            LabeledContent(stage["name"].string, value: stage["status"].string)
+          ForEach(Array(stages.enumerated()), id: \.offset) { _, stage in
+            HStack {
+              Text(stageName(stage["name"].string))
+              Spacer(minLength: 8)
+              ListStatus(
+                text: stageStatus(stage["status"].string),
+                color: stage["status"].string == "success"
+                  ? .green : stage["status"].string == "failure" ? .red : .secondary)
+            }
           }
           if let url = URL(string: live["url"].string), url.scheme == "https" {
             Link(l.t("打开部署", "Open deployment"), destination: url)
@@ -404,7 +437,8 @@ private struct PagesDeploymentLogs: View {
             VStack(alignment: .leading, spacing: 3) {
               Text(line["line"].string).font(.caption.monospaced()).textSelection(.enabled)
               if !line["ts"].string.isEmpty {
-                Text(line["ts"].string).font(.caption2).foregroundStyle(.secondary)
+                Text(listDate(line["ts"].string, locale: l)).font(.caption2.monospacedDigit())
+                  .foregroundStyle(.secondary)
               }
             }
           }
@@ -412,10 +446,31 @@ private struct PagesDeploymentLogs: View {
       }
     }
     .navigationTitle(l.t("部署日志", "Deployment logs"))
+    .navigationSubtitle(l.t("部署阶段与构建输出", "Deployment stages and build output"))
     .task { await load() }.refreshable { await load() }
     .toolbar {
       Button(l.t("刷新", "Refresh"), systemImage: "arrow.clockwise") { Task { await load() } }
         .disabled(busy)
+    }
+  }
+  private func stageName(_ value: String) -> String {
+    switch value {
+    case "initialize": return l.t("初始化", "Initialize")
+    case "clone_repo": return l.t("拉取代码", "Clone repository")
+    case "build": return l.t("构建", "Build")
+    case "deploy": return l.t("部署", "Deploy")
+    case "queued": return l.t("排队", "Queued")
+    default: return value
+    }
+  }
+  private func stageStatus(_ value: String) -> String {
+    switch value {
+    case "success": return l.t("已完成", "Succeeded")
+    case "failure": return l.t("失败", "Failed")
+    case "active": return l.t("进行中", "In progress")
+    case "idle": return l.t("等待中", "Waiting")
+    case "canceled": return l.t("已取消", "Canceled")
+    default: return value
     }
   }
   @MainActor private func load() async {

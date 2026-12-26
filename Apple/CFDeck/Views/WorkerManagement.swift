@@ -35,6 +35,12 @@ private struct WorkerSchedules: View {
     Form {
       ReadOnlyNotice(api: controls.api)
       if let error { Section { Text(error).foregroundStyle(.red) } }
+      if snapshot != nil {
+        ListMetricStrip(metrics: [
+          (l.t("触发器", "Triggers"), expressions.count.formatted()),
+          (l.t("变更", "Changes"), changed ? l.t("未保存", "Unsaved") : l.t("已保存", "Saved")),
+        ])
+      }
       Section {
         ForEach(expressions.indices, id: \.self) { index in
           HStack {
@@ -68,12 +74,13 @@ private struct WorkerSchedules: View {
         Section {
           WriteButton(api: controls.api, title: l.t("保存触发器…", "Save triggers…"), icon: "checkmark")
           { confirm = true }
-            .disabled(!changed || busy)
+          .disabled(!changed || busy)
         }
       }
       if busy { ProgressView() }
     }.disabled(busy)
       .navigationTitle(l.t("定时触发器", "Cron triggers"))
+      .navigationSubtitle(l.t("按 UTC 定时运行 Worker", "Run this Worker on a UTC schedule"))
       .toolbar {
         WriteButton(api: controls.api, title: l.t("添加触发器…", "Add trigger…"), resume: true) {
           expressions.append("")
@@ -154,13 +161,16 @@ private struct WorkerAccess: View {
         WriteButton(
           api: controls.api, title: l.t("保存访问设置…", "Save access settings…"), icon: "checkmark"
         ) { confirm = true }.disabled(
-            busy
-              || (snapshot["enabled"] == .bool(enabled)
-                && snapshot["previews_enabled"] == .bool(previews))
-          )
+          busy
+            || (snapshot["enabled"] == .bool(enabled)
+              && snapshot["previews_enabled"] == .bool(previews))
+        )
       }
       if busy { ProgressView() }
     }.navigationTitle(l.t("访问设置", "Access settings"))
+      .navigationSubtitle(
+        l.t("workers.dev 与版本预览的公开访问", "Public access through workers.dev and version previews")
+      )
       .toolbar {
         Button(l.t("刷新", "Refresh"), systemImage: "arrow.clockwise") { Task { await load() } }
           .disabled(busy)
@@ -229,12 +239,12 @@ private struct WorkerScriptSettings: View {
         WriteButton(
           api: controls.api, title: l.t("保存脚本设置…", "Save script settings…"), icon: "checkmark"
         ) { confirm = true }.disabled(
-            busy
-              || (try? WorkerControls.settingsBody(
-                expected: snapshot, logpush: logpush, tags: tags, observability: observability
-              )
-              .fields.isEmpty) == true
-          )
+          busy
+            || (try? WorkerControls.settingsBody(
+              expected: snapshot, logpush: logpush, tags: tags, observability: observability
+            )
+            .fields.isEmpty) == true
+        )
         if snapshot["observability"] != .null {
           Section(l.t("可观测性", "Observability")) {
             LabeledContent(
@@ -252,6 +262,13 @@ private struct WorkerScriptSettings: View {
       Section(l.t("版本设置与绑定", "Version settings & bindings")) {
         if let bindingsError { Text(bindingsError).foregroundStyle(.secondary) }
         if let version {
+          ListMetricStrip(metrics: [
+            (l.t("资源绑定", "Bindings"), version["bindings"].items.count.formatted()),
+            (
+              l.t("兼容标志", "Compatibility flags"),
+              version["compatibility_flags"].items.count.formatted()
+            ),
+          ])
           if version["compatibility_date"] != .null {
             LabeledContent(
               l.t("兼容日期", "Compatibility date"), value: version["compatibility_date"].string)
@@ -271,6 +288,7 @@ private struct WorkerScriptSettings: View {
       }
       if busy { ProgressView() }
     }.navigationTitle(l.t("脚本设置与绑定", "Script settings & bindings"))
+      .navigationSubtitle(l.t("日志、可观测性与版本配置", "Logging, observability and version configuration"))
       .toolbar {
         Button(l.t("刷新", "Refresh"), systemImage: "arrow.clockwise") { Task { await load() } }
           .disabled(busy)
@@ -343,6 +361,10 @@ private struct WorkerTraffic: View {
       ReadOnlyNotice(api: controls.api)
       if let error { Section { Text(error).foregroundStyle(.red) } }
       if let snapshot {
+        ListMetricStrip(metrics: [
+          (l.t("可选版本", "Available versions"), versions.count.formatted()),
+          (l.t("生产版本", "Live versions"), snapshot["versions"].items.count.formatted()),
+        ])
         Section(l.t("当前生产流量", "Current production traffic")) {
           ForEach(snapshot["versions"].items, id: \.self) { entry in
             LabeledContent(entry["version_id"].string, value: entry["percentage"].string + "%")
@@ -363,7 +385,7 @@ private struct WorkerTraffic: View {
             api: controls.api, title: l.t("部署流量分配…", "Deploy traffic allocation…"),
             icon: "arrow.triangle.branch"
           ) { confirm = true }
-            .disabled(payload == nil || snapshot == nil)
+          .disabled(payload == nil || snapshot == nil)
         } footer: {
           Text(
             l.t(
@@ -376,6 +398,7 @@ private struct WorkerTraffic: View {
       }
       if busy { ProgressView() }
     }.navigationTitle(l.t("分流部署", "Split traffic"))
+      .navigationSubtitle(l.t("在两个版本间分配生产流量", "Allocate production traffic between two versions"))
       .toolbar {
         Button(l.t("刷新", "Refresh"), systemImage: "arrow.clockwise") { Task { await load() } }
           .disabled(busy)

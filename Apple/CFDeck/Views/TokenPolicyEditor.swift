@@ -255,6 +255,11 @@ private struct PermissionPicker: View {
   }
   var body: some View {
     List {
+      ListMetricStrip(metrics: [
+        (l.t("权限", "Permissions"), groups.count.formatted()),
+        (l.t("已选择", "Selected"), selection.count.formatted()),
+        (l.t("当前结果", "Matches"), matches.count.formatted()),
+      ])
       Section {
         Picker(l.t("产品分类", "Category"), selection: $category) {
           Text(l.t("全部", "All")).tag("")

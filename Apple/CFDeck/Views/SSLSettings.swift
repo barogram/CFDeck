@@ -9,6 +9,8 @@ struct SSLSettings: View {
   @State private var universal: [String: Any]?
   @State private var edge: [[String: Any]] = []
   @State private var origin: [[String: Any]] = []
+  @State private var edgeLoaded = false
+  @State private var originLoaded = false
   @State private var errors: [String] = []
   @State private var page = 1
   @State private var busy = false
@@ -24,6 +26,15 @@ struct SSLSettings: View {
   var body: some View {
     List {
       ReadOnlyNotice(api: api)
+      if edgeLoaded || originLoaded {
+        ListMetricStrip(metrics: [
+          (text("本页边缘证书组", "Edge packs on this page"), edgeLoaded ? edge.count.formatted() : "—"),
+          (
+            text("本页源站证书", "Origin certificates on this page"),
+            originLoaded ? origin.count.formatted() : "—"
+          ),
+        ])
+      }
       ForEach(Array(errors.enumerated()), id: \.offset) { _, issue in
         Text(issue).foregroundStyle(.red).font(.caption)
       }
@@ -90,7 +101,7 @@ struct SSLSettings: View {
             .secondary)
         }
       }
-      Section(text("边缘证书", "Edge certificates")) {
+      Section(text("边缘证书组", "Edge certificate packs")) {
         ForEach(Array(edge.enumerated()), id: \.offset) { _, item in
           certificate(item, origin: false)
         }
@@ -129,6 +140,7 @@ struct SSLSettings: View {
         }.disabled((edge.count < 50 && origin.count < 50) || busy)
       }
     }.navigationTitle("SSL/TLS")
+      .navigationSubtitle(text("加密级别与边缘、源站证书", "Encryption and edge / origin certificates"))
       .toolbar {
         WriteButton(api: api, title: text("申请源站证书…", "Create origin certificate…"), resume: true) {
           creatingOrigin = true
@@ -224,20 +236,40 @@ struct SSLSettings: View {
       VStack(alignment: .leading, spacing: 5) {
         Text((item[origin ? "hostnames" : "hosts"] as? [String] ?? []).joined(separator: ", "))
           .foregroundStyle(.primary)
-        Text(
-          item["revoked_at"] is String
-            ? text("已吊销", "Revoked")
-            : item["status"] as? String ?? item["request_type"] as? String ?? "—"
-        ).font(.caption)
-          .foregroundStyle(.secondary)
-        if let date = item["expires_on"] as? String { Text(date).font(.caption.monospaced()) }
+        let state = item["revoked_at"] is String ? "revoked" : item["status"] as? String ?? ""
+        if !state.isEmpty {
+          ListStatus(
+            text: certificateStatus(state),
+            color: state == "active"
+              ? .green : state == "revoked" || state == "expired" ? .red : .orange)
+        } else if let type = item["request_type"] as? String {
+          Text(type).font(.caption).foregroundStyle(.secondary)
+        }
+        if let date = item["expires_on"] as? String, !date.isEmpty {
+          Text(text("到期 · ", "Expires · ") + listDate(date, locale: locale))
+            .font(.caption.monospacedDigit()).foregroundStyle(.secondary)
+        }
       }
+    }
+  }
+  private func certificateStatus(_ state: String) -> String {
+    switch state {
+    case "active": return text("已生效", "Active")
+    case "revoked": return text("已吊销", "Revoked")
+    case "expired": return text("已过期", "Expired")
+    case "pending_validation": return text("等待验证", "Pending validation")
+    case "pending_issuance": return text("等待签发", "Pending issuance")
+    case "pending_deployment": return text("等待部署", "Pending deployment")
+    case "initializing": return text("初始化中", "Initializing")
+    default: return state
     }
   }
   @MainActor private func load() async {
     busy = true
     defer { busy = false }
     errors = []
+    edgeLoaded = false
+    originLoaded = false
     do { mode = try await sslResult(api, "GET", root + "/settings/ssl") as? [String: Any] } catch {
       mode = nil
       errors.append(error.localizedDescription)
@@ -261,6 +293,7 @@ struct SSLSettings: View {
         try await sslResult(
           api, "GET", root + "/ssl/certificate_packs",
           query: ["page": String(page), "per_page": "50"]) as? [[String: Any]] ?? []
+      edgeLoaded = true
     } catch {
       edge = []
       errors.append(error.localizedDescription)
@@ -271,6 +304,7 @@ struct SSLSettings: View {
           api, "GET", "/certificates",
           query: ["zone_id": zone.id, "page": String(page), "per_page": "50"]) as? [[String: Any]]
         ?? []
+      originLoaded = true
     } catch {
       origin = []
       errors.append(error.localizedDescription)

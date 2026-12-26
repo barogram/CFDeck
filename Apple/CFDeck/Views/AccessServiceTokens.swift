@@ -9,18 +9,32 @@ struct AccessServiceTokens: View {
   @State private var issued: AccessTokenSecretItem?
   @State private var busy = false
   @State private var error = ""
+  @State private var loaded = false
   private var service: AccessServiceTokenService { AccessServiceTokenService(api: api) }
+  private var summaryMetrics: [(String, String)] {
+    var values = [(l.t("服务令牌", "Service tokens"), rows.count.formatted())]
+    if !rows.isEmpty && rows.allSatisfy({ $0["enabled"] == .bool(true) || $0["enabled"] == .bool(false) }) {
+      values.append((l.t("已启用", "Enabled"), rows.filter { $0["enabled"] == .bool(true) }.count.formatted()))
+      values.append((l.t("已停用", "Disabled"), rows.filter { $0["enabled"] == .bool(false) }.count.formatted()))
+    }
+    return values
+  }
   var body: some View {
     List {
       ReadOnlyNotice(api: api)
       if !error.isEmpty { Text(error).foregroundStyle(.orange) }
+      if loaded {
+        ListMetricStrip(metrics: summaryMetrics)
+      }
       ForEach(rows, id: \.self) { row in
         VStack(alignment: .leading, spacing: 6) {
           Text(row["name"].string).font(.headline)
-          Text(row["enabled"] == .bool(false) ? l.t("已停用", "Disabled") : l.t("已启用", "Enabled"))
-            .font(.caption).foregroundStyle(.secondary)
+          if case .bool(let enabled) = row["enabled"] {
+            ListStatus(text: enabled ? l.t("已启用", "Enabled") : l.t("已停用", "Disabled"),
+              color: enabled ? .green : .secondary)
+          }
           if !row["expires_at"].string.isEmpty {
-            Text(l.t("到期 ", "Expires ") + row["expires_at"].string).font(.caption).foregroundStyle(
+            Text(l.t("到期 ", "Expires ") + listDate(row["expires_at"].string, locale: l)).font(.caption).foregroundStyle(
               .secondary)
           }
           HStack {
@@ -113,6 +127,7 @@ struct AccessServiceTokens: View {
     defer { busy = false }
     do {
       rows = try await service.list()
+      loaded = true
       error = ""
     } catch { self.error = error.localizedDescription }
   }

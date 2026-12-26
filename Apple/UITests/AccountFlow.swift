@@ -1,6 +1,27 @@
 import XCTest
 
 final class AccountFlow: XCTestCase {
+  @MainActor func testListShortcut() throws {
+    continueAfterFailure = false
+    let app = XCUIApplication()
+    app.launchArguments = ["-UITesting", "-EmptyWorkspace", "-SeedTestConnection", "-language", "zh-Hans"]
+    app.launch()
+    XCTAssertTrue(app.buttons["服务"].waitForExistence(timeout: 15))
+    app.buttons["服务"].tap()
+    app.buttons["Workers"].firstMatch.tap()
+    let row = app.buttons["weather"].firstMatch
+    XCTAssertTrue(row.waitForExistence(timeout: 5))
+    let shortcut = app.buttons["shortcut-worker-id"].firstMatch
+    if !shortcut.exists || !shortcut.isHittable { row.swipeRight() }
+    XCTAssertTrue(shortcut.waitForExistence(timeout: 4))
+    shortcut.tap()
+    XCTAssertTrue(app.buttons["weather-release"].firstMatch.waitForExistence(timeout: 6))
+    app.navigationBars.buttons.firstMatch.tap()
+    XCTAssertTrue(row.waitForExistence(timeout: 5))
+    row.tap()
+    XCTAssertTrue(app.buttons["editResource"].firstMatch.waitForExistence(timeout: 6))
+  }
+
   @MainActor func testRenameWorker() throws {
     continueAfterFailure = false
     let app = XCUIApplication()
@@ -66,6 +87,8 @@ final class AccountFlow: XCTestCase {
     mail.tap()
     let domain = app.buttons.matching(NSPredicate(format: "label CONTAINS 'example.org'")).firstMatch
     XCTAssertTrue(domain.waitForExistence(timeout: 5))
+    let mailSummary = app.buttons.matching(NSPredicate(format: "label CONTAINS '规则 1 条' AND label CONTAINS '启用 1'")).firstMatch
+    XCTAssertTrue(mailSummary.waitForExistence(timeout: 5))
     domain.tap()
     let edit = app.buttons["editMailRule"].firstMatch
     XCTAssertTrue(edit.waitForExistence(timeout: 5))
@@ -97,6 +120,44 @@ final class AccountFlow: XCTestCase {
     screen.name = "Saved forwarding rule with unchanged destination"
     screen.lifetime = .keepAlways
     self.add(screen)
+  }
+
+  @MainActor func testDomainDirectory() throws {
+    continueAfterFailure = false
+    let app = XCUIApplication()
+    app.launchArguments = ["-UITesting", "-EmptyWorkspace", "-SeedTestConnection", "-ReadOnlyFixture",
+      "-OverviewFixtures", "-language", "zh-Hans"]
+    app.launch()
+    let services = app.buttons["服务"]
+    XCTAssertTrue(services.waitForExistence(timeout: 12))
+    services.tap()
+    app.buttons["域名与站点"].tap()
+    let site = app.buttons.matching(NSPredicate(format: "label CONTAINS 'example.org' AND label CONTAINS 'DNS 2'")).firstMatch
+    let external = app.buttons.matching(NSPredicate(format: "label CONTAINS 'Example Registrar'")).firstMatch
+    XCTAssertTrue(site.waitForExistence(timeout: 5))
+    XCTAssertTrue(external.waitForExistence(timeout: 5))
+    XCTAssertTrue(app.buttons.matching(NSPredicate(format: "label CONTAINS '转入中'")).firstMatch.exists)
+    let screen = XCTAttachment(screenshot: app.screenshot())
+    screen.name = "Domains and sites"
+    screen.lifetime = .keepAlways
+    add(screen)
+    site.tap()
+    XCTAssertTrue(app.buttons["域名注册与续费"].waitForExistence(timeout: 4))
+    app.navigationBars.buttons.firstMatch.tap()
+    XCTAssertTrue(site.waitForExistence(timeout: 5))
+    app.buttons["在本账户注册"].tap()
+    XCTAssertTrue(external.waitForNonExistence(timeout: 4))
+    app.buttons["findDomain"].tap()
+    let input = app.textFields["domainSearchInput"]
+    XCTAssertTrue(input.waitForExistence(timeout: 5))
+    input.tap()
+    input.typeText("river")
+    app.buttons["domainSearchSubmit"].tap()
+    let check = app.buttons["domainCheck-river-notes.dev"]
+    XCTAssertTrue(check.waitForExistence(timeout: 5))
+    XCTAssertTrue(app.staticTexts["待核验"].exists)
+    check.tap()
+    XCTAssertTrue(app.staticTexts["已注册、保留或暂不可注册"].waitForExistence(timeout: 5))
   }
 
   @MainActor func testReadOnlyBucketRule() throws {
@@ -370,6 +431,36 @@ final class AccountFlow: XCTestCase {
     let cdn = app.staticTexts["cdn.example.org"]
     XCTAssertTrue(blog.waitForExistence(timeout: 5))
     XCTAssertTrue(cdn.exists)
+    let domains = app.buttons["dnsDomainFilter"]
+    XCTAssertTrue(domains.label.contains("All domains"))
+    domains.tap()
+    let domain = app.buttons["example.org"]
+    XCTAssertTrue(domain.waitForExistence(timeout: 3))
+    XCTAssertTrue(app.buttons["All domains"].exists)
+    domain.tap()
+    XCTAssertTrue(domains.label.contains("example.org"))
+    XCTAssertTrue(blog.waitForExistence(timeout: 5))
+    domains.tap()
+    app.buttons["All domains"].tap()
+    XCTAssertTrue(domains.label.contains("All domains"))
+    XCTAssertTrue(cdn.waitForExistence(timeout: 5))
+    let types = app.buttons["dnsTypeFilter"]
+    types.tap()
+    let absentType = app.buttons["AAAA"]
+    XCTAssertTrue(absentType.waitForExistence(timeout: 3))
+    XCTAssertTrue(app.buttons["All types"].exists)
+    absentType.tap()
+    XCTAssertTrue(app.staticTexts["No matching records"].waitForExistence(timeout: 5))
+    XCTAssertFalse(blog.exists)
+    XCTAssertFalse(cdn.exists)
+    types.tap()
+    app.buttons["A"].tap()
+    XCTAssertTrue(blog.waitForExistence(timeout: 5))
+    XCTAssertTrue(cdn.exists)
+    types.tap()
+    app.buttons["All types"].tap()
+    XCTAssertTrue(types.label.contains("All types"))
+    XCTAssertTrue(blog.waitForExistence(timeout: 5))
     let shot = XCTAttachment(screenshot: app.screenshot())
     shot.name = "DNS"
     shot.lifetime = .keepAlways

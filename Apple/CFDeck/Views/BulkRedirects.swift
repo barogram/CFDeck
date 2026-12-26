@@ -19,14 +19,23 @@ struct BulkRedirects: View {
     List {
       ReadOnlyNotice(api: api)
       if let error { Text(error).foregroundStyle(.orange) }
+      if loaded {
+        ListMetricStrip(metrics: [
+          (t("重定向列表", "Redirect lists"), lists.count.formatted()),
+        ])
+      }
       ForEach(lists) { list in
         NavigationLink {
           BRDetail(api: api, accountID: accountID, list: list)
         } label: {
           VStack(alignment: .leading) {
             Text(list.name).font(.headline)
-            Text(list.value["description"] as? String ?? "").font(.caption).foregroundStyle(
-              .secondary)
+            if let count = list.value["num_items"] as? Int {
+              Text(t("\(count) 条重定向", "\(count) redirects")).font(.caption).foregroundStyle(.secondary)
+            }
+            if let description = list.value["description"] as? String, !description.isEmpty {
+              Text(description).font(.caption).foregroundStyle(.secondary)
+            }
           }
         }
       }
@@ -123,6 +132,13 @@ struct BRDetail: View {
       ReadOnlyNotice(api: api)
       if let error { Text(error).foregroundStyle(.orange).textSelection(.enabled) }
       if busy { ProgressView() }
+      if metadata != nil {
+        ListMetricStrip(metrics: [
+          (t("重定向条目", "Redirect entries"), rows.count.formatted()),
+          (t("CFDeck 规则", "CFDeck rule"), rule == nil ? t("未绑定", "Not attached")
+            : rule?["enabled"] as? Bool == true ? t("已启用", "Enabled") : t("已暂停", "Paused")),
+        ])
+      }
       Section(t("列表", "List")) {
         LabeledContent(t("名称", "Name"), value: list.name)
         TextField(t("描述", "Description"), text: $description)
@@ -148,7 +164,10 @@ struct BRDetail: View {
             let redirect = row["redirect"] as? [String: Any] ?? [:]
             VStack(alignment: .leading) {
               Text(redirect["source_url"] as? String ?? "").font(.headline)
-              Text("→ " + (redirect["target_url"] as? String ?? "")).font(.caption)
+              Text("→ " + (redirect["target_url"] as? String ?? "")).font(.caption).foregroundStyle(.secondary)
+              if let code = redirect["status_code"] as? Int {
+                Text("HTTP \(code)").font(.caption.monospaced()).foregroundStyle(.secondary)
+              }
             }
           }.swipeActions {
             Button(t("删除", "Delete"), role: .destructive) { removeIndex = index }.disabled(

@@ -161,7 +161,7 @@ extension API {
           ])
         case .registrar:
           rows.append(.object(row.fields.filter {
-            ["name", "domain_name", "domain", "registry_expires_at", "expires_at", "expires_on", "auto_renew"].contains($0.key)
+            ["name", "domain_name", "domain", "registry_expires_at", "expires_at", "expires_on", "auto_renew", "status"].contains($0.key)
           }))
         default: rows.append(row)
         }

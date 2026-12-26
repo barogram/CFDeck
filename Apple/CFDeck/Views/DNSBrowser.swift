@@ -51,6 +51,17 @@ struct DNSBrowser: View {
       .contentShape(.rect)
   }
 
+  private func filterOption(_ title: String, selected: Bool, action: @escaping () -> Void) -> some View {
+    Button(action: action) {
+      if selected {
+        Label(title, systemImage: "checkmark")
+      } else {
+        Text(title)
+      }
+    }
+    .accessibilityAddTraits(selected ? .isSelected : [])
+  }
+
   private var filters: some View {
     let wide = filterWidth >= (zone == nil ? 775 : 545) && !typeSize.isAccessibilitySize
     let stacked = filterWidth < 285 || typeSize.isAccessibilitySize
@@ -59,10 +70,7 @@ struct DNSBrowser: View {
     return layout {
       HStack {
         Image(systemName: "magnifyingglass").foregroundStyle(.secondary)
-        VStack(alignment: .leading, spacing: 5) {
-          Text(text("搜索名称或内容", "Search name or content")).font(.caption).foregroundStyle(.secondary)
-          TextField(text("搜索名称或内容", "Search name or content"), text: $search)
-        }
+        TextField(text("搜索名称或内容", "Search name or content"), text: $search)
           .textFieldStyle(.plain)
           .textInputAutocapitalization(.never).autocorrectionDisabled().submitLabel(.search)
           .accessibilityIdentifier("dnsSearch").onSubmit { Task { await load() } }
@@ -80,9 +88,11 @@ struct DNSBrowser: View {
         .background(.secondary.opacity(0.09), in: .rect(cornerRadius: 14))
       if zone == nil {
         Menu {
-          Picker(text("域名", "Domain"), selection: $selectedZone) {
-            Text(text("全部域名", "All domains")).tag("")
-            ForEach(zones) { Text($0.name).tag($0.id) }
+          filterOption(text("全部域名", "All domains"), selected: selectedZone.isEmpty) {
+            selectedZone = ""
+          }
+          ForEach(zones) { site in
+            filterOption(site.name, selected: selectedZone == site.id) { selectedZone = site.id }
           }
         } label: {
           filterLabel(
@@ -97,24 +107,24 @@ struct DNSBrowser: View {
       }
       pair {
         Menu {
-          Picker(text("类型", "Type"), selection: $kind) {
-            Text(text("全部类型", "All types")).tag("")
-            ForEach(DNSRules.types, id: \.self) { Text($0).tag($0) }
+          filterOption(text("全部类型", "All types"), selected: kind.isEmpty) { kind = "" }
+          ForEach(DNSRules.types, id: \.self) { type in
+            filterOption(type, selected: kind == type) { kind = type }
           }
         } label: {
           filterLabel(
             text("类型", "Type"), kind.isEmpty ? text("全部类型", "All types") : kind,
             active: !kind.isEmpty)
-        }.onChange(of: kind) {
+        }
+        .accessibilityIdentifier("dnsTypeFilter")
+        .onChange(of: kind) {
           selection.removeAll()
           Task { await load() }
         }
         Menu {
-          Picker(text("代理状态", "Proxy status"), selection: $proxyFilter) {
-            Text(text("全部", "All")).tag(nil as Bool?)
-            Text(text("已代理", "Proxied")).tag(true as Bool?)
-            Text(text("仅 DNS", "DNS only")).tag(false as Bool?)
-          }
+          filterOption(text("全部", "All"), selected: proxyFilter == nil) { proxyFilter = nil }
+          filterOption(text("已代理", "Proxied"), selected: proxyFilter == true) { proxyFilter = true }
+          filterOption(text("仅 DNS", "DNS only"), selected: proxyFilter == false) { proxyFilter = false }
         } label: {
           let value = proxyFilter.map { $0 ? text("已代理", "Proxied") : text("仅 DNS", "DNS only") }
           filterLabel(
@@ -124,7 +134,7 @@ struct DNSBrowser: View {
         .onChange(of: proxyFilter) { selection.removeAll() }
       }.frame(width: wide ? min(420, max(290, filterWidth * 0.36)) : nil)
     }
-    .menuIndicator(.hidden).buttonStyle(.plain)
+    .menuIndicator(.hidden).menuOrder(.fixed).buttonStyle(.plain)
     .onGeometryChange(for: CGFloat.self) {
       $0.size.width
     } action: {
@@ -191,6 +201,13 @@ struct DNSBrowser: View {
       ReadOnlyNotice(api: api)
       if let message { Section { Text(message).foregroundStyle(.orange).textSelection(.enabled) } }
       if loading { ProgressView() }
+      if !results.isEmpty && !loading {
+        ListMetricStrip(metrics: [
+          (text("匹配记录", "Matches"), results.count.formatted()),
+          (text("已代理", "Proxied"), results.filter { $0.record.proxyStatus == true }.count.formatted()),
+          (text("仅 DNS", "DNS only"), results.filter { $0.record.proxyStatus == false }.count.formatted()),
+        ])
+      }
       ForEach(results) { hit in
         HStack {
           if api.allowWrites {

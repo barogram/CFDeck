@@ -6,12 +6,20 @@ struct HostnameRoutes: View {
   @State private var rows: [JSON] = []
   @State private var busy = false
   @State private var error = ""
+  @State private var loaded = false
   @State private var editor: HostnameRouteEditorItem?
   @State private var removing: JSON?
   var body: some View {
     List {
       ReadOnlyNotice(api: api)
       if !error.isEmpty { Text(error).foregroundStyle(.orange) }
+      if loaded {
+        ListMetricStrip(metrics: [
+          (l.t("路由", "Routes"), rows.count.formatted()),
+          (l.t("精确匹配", "Exact matches"), rows.filter { $0["match_type"] == "exact" }.count.formatted()),
+          (l.t("关联隧道", "Linked tunnels"), Set(rows.map { $0["tunnel_id"].string }.filter { !$0.isEmpty }).count.formatted()),
+        ])
+      }
       ForEach(rows, id: \.self) { row in
         Button {
           editor = HostnameRouteEditorItem(original: row)
@@ -84,6 +92,7 @@ struct HostnameRoutes: View {
     do {
       rows = try await NetworkList.read(
         api: api, path: api.root + "/zerotrust/routes/hostname", query: ["is_deleted": "false"])
+      loaded = true
       error = ""
     } catch { self.error = error.localizedDescription }
   }

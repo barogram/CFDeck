@@ -131,6 +131,7 @@ enum Tool: Hashable, Identifiable {
   }
   func title(_ l: Locale) -> String {
     switch self {
+    case .resource(.zones): return l.t("域名与站点", "Domains & sites")
     case .resource(let kind): return l.t(kind.label.0, kind.label.1)
     case .dns: return l.t("DNS 记录", "DNS records")
     case .mail: return l.t("邮件路由", "Email Routing")
@@ -189,14 +190,17 @@ enum Tool: Hashable, Identifiable {
       } else {
         ConfigureAccount(account: account, feature: "R2 S3")
       }
+    } else if self == .resource(.zones) || self == .resource(.registrar) {
+      if account.api(.domains) != nil || account.api(.registrar) != nil {
+        DomainDirectory(account: account, registeredOnly: self == .resource(.registrar))
+      } else {
+        ConfigureAccount(account: account, feature: Product.domains.rawValue)
+      }
     } else if let service, let api = account.api(service) {
       switch self {
       case .resource(let kind): ResourceList(account: account, endpoint: Endpoint(kind, api: api))
       case .dns: DNSBrowser(api: api, zone: nil)
-      case .mail:
-        ResourceList(
-          account: account, endpoint: Endpoint(.zones, api: account.api(.domains) ?? api), mail: api
-        )
+      case .mail: DomainDirectory(account: account, mail: true)
       case .tunnel: TunnelBrowser(api: api, accountID: account.accountID)
       case .redirects: BulkRedirects(api: api, accountID: account.accountID)
       case .access: AccessBrowser(api: api, accountID: account.accountID)
@@ -234,7 +238,7 @@ struct Services: View {
     List {
       group(
         l.t("站点与邮件", "Sites & email"),
-        [.resource(.zones), .dns, .mail, .resource(.registrar), .redirects])
+        [.resource(.zones), .dns, .mail, .redirects])
       group(l.t("私有网络", "Private network"), [.tunnel, .access])
       group(l.t("存储", "Storage"), [.resource(.buckets), .objects])
       group(
@@ -252,6 +256,7 @@ struct Services: View {
     let matches = tools.filter {
       query.isEmpty || $0.title(l).localizedCaseInsensitiveContains(query)
         || ($0.service?.rawValue.localizedCaseInsensitiveContains(query) ?? false)
+        || ($0 == .resource(.zones) && l.t("域名注册 查询 续费", "Registrar registration lookup renewal").localizedCaseInsensitiveContains(query))
         || name.localizedCaseInsensitiveContains(query)
     }
     if !matches.isEmpty {

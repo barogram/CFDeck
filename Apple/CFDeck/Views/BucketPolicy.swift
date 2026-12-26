@@ -40,6 +40,9 @@ struct BucketPolicy: View {
         }.pickerStyle(.segmented).disabled(saving)
       }
       ReadOnlyNotice(api: api)
+      if loaded {
+        ListMetricStrip(metrics: policyMetrics)
+      }
       if let error {
         Section {
           Text(error).foregroundStyle(.red)
@@ -56,7 +59,16 @@ struct BucketPolicy: View {
       }
       ForEach(Array(rules.enumerated()), id: \.offset) { index, rule in
         Section {
-          Text(rule["id"] as? String ?? text("规则", "Rule") + " \(index+1)").font(.headline)
+          HStack(alignment: .firstTextBaseline) {
+            Text(rule["id"] as? String ?? text("规则", "Rule") + " \(index+1)").font(.headline)
+            Spacer(minLength: 8)
+            if kind == "lifecycle" {
+              let enabled = rule["enabled"] as? Bool == true
+              ListStatus(
+                text: enabled ? text("已启用", "Enabled") : text("已停用", "Disabled"),
+                color: enabled ? .green : .secondary)
+            }
+          }
           if kind == "cors" {
             let allowed = rule["allowed"] as? [String: Any] ?? [:]
             LabeledContent(
@@ -70,10 +82,6 @@ struct BucketPolicy: View {
             LabeledContent(
               text("前缀", "Prefix"),
               value: prefix.isEmpty ? text("整个桶", "Entire bucket") : prefix)
-            LabeledContent(
-              text("状态", "Status"),
-              value: rule["enabled"] as? Bool == true
-                ? text("已启用", "Enabled") : text("已停用", "Disabled"))
             if rule["deleteObjectsTransition"] != nil {
               Label(text("包含自动删除", "Includes automatic deletion"), systemImage: "trash")
                 .foregroundStyle(.orange)
@@ -96,6 +104,11 @@ struct BucketPolicy: View {
         }
       }
     }.navigationTitle(bucket)
+      .navigationSubtitle(
+        kind == "cors"
+          ? text("跨域来源与允许的方法", "Cross-origin sources and allowed methods")
+          : text("对象保留、自动删除与存储转换", "Retention, automatic deletion and storage transitions")
+      )
       .toolbar {
         Button(text("刷新", "Refresh"), systemImage: "arrow.clockwise") { Task { await load() } }
           .disabled(busy)
@@ -130,6 +143,30 @@ struct BucketPolicy: View {
       } message: {
         Text(text("将保留其他规则", "Other rules will be preserved"))
       }
+  }
+  private var policyMetrics: [(String, String)] {
+    if kind == "lifecycle" {
+      return [
+        (text("规则", "Rules"), rules.count.formatted()),
+        (text("已启用", "Enabled"), rules.filter { $0["enabled"] as? Bool == true }.count.formatted()),
+        (
+          text("自动删除", "Auto-delete"),
+          rules.filter { $0["deleteObjectsTransition"] != nil }.count.formatted()
+        ),
+      ]
+    }
+    let allowed = rules.compactMap { $0["allowed"] as? [String: Any] }
+    return [
+      (text("规则", "Rules"), rules.count.formatted()),
+      (
+        text("来源", "Origins"),
+        Set(allowed.flatMap { $0["origins"] as? [String] ?? [] }).count.formatted()
+      ),
+      (
+        text("方法", "Methods"),
+        Set(allowed.flatMap { $0["methods"] as? [String] ?? [] }).count.formatted()
+      ),
+    ]
   }
   @MainActor private func load() async {
     guard !saving else { return }
@@ -309,16 +346,16 @@ private struct BucketRuleForm: View {
         Text(error ?? "")
       }
       .interactiveDismissDisabled(busy)
-        .task { populate() }
-        .toolbar {
-          ToolbarItem(placement: .cancellationAction) {
-            Button(text("取消", "Cancel")) { dismiss() }.disabled(busy)
-          }
-          ToolbarItem(placement: .confirmationAction) {
+      .task { populate() }
+      .toolbar {
+        ToolbarItem(placement: .cancellationAction) {
+          Button(text("取消", "Cancel")) { dismiss() }.disabled(busy)
+        }
+        ToolbarItem(placement: .confirmationAction) {
           Button(text("保存", "Save")) { review() }
             .disabled(busy || !api.allowWrites).accessibilityIdentifier("savePolicy")
-          }
         }
+      }
     }
   }
   private func lines(_ value: String) -> [String] {

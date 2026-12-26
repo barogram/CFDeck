@@ -45,6 +45,14 @@ struct ACCollection: View {
     List {
       ReadOnlyNotice(api: api)
       if let error { Text(error).foregroundStyle(.orange) }
+      if loaded {
+        ListMetricStrip(metrics: [
+          (kind == "app" ? t("应用", "Applications") : t("策略", "Policies"), rows.count.formatted()),
+        ] + (kind == "app" ? [] : [
+          (t("允许", "Allow"), rows.filter { $0.value["decision"] as? String == "allow" }.count.formatted()),
+          (t("拒绝", "Deny"), rows.filter { $0.value["decision"] as? String == "deny" }.count.formatted()),
+        ]))
+      }
       ForEach(rows) { row in
         NavigationLink {
           if kind == "app" {
@@ -55,9 +63,18 @@ struct ACCollection: View {
         } label: {
           VStack(alignment: .leading) {
             Text(row.name).font(.headline)
-            Text(row.value["domain"] as? String ?? row.value["decision"] as? String ?? "").font(
-              .caption
-            ).foregroundStyle(.secondary)
+            if let domain = row.value["domain"] as? String, !domain.isEmpty {
+              Text(domain).font(.caption).foregroundStyle(.secondary).lineLimit(2)
+            }
+            if let decision = row.value["decision"] as? String {
+              let name = ["allow": t("允许", "Allow"), "deny": t("拒绝", "Deny"),
+                "bypass": t("绕过认证", "Bypass"), "non_identity": t("服务认证", "Service authentication")][decision] ?? decision
+              ListStatus(text: name, color: decision == "deny" ? .orange : .secondary)
+            }
+            if let count = row.value["app_count"] as? Int {
+              Text(t("\(count) 个应用绑定", "\(count) application links"))
+                .font(.caption).foregroundStyle(.secondary)
+            }
           }
         }.swipeActions {
           Button(t("删除…", "Delete…"), role: .destructive) { removing = row }.disabled(

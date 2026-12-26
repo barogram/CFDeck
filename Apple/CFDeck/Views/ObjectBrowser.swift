@@ -32,9 +32,35 @@ struct ObjectBrowser: View {
   @State private var progress: Double?
   private var client: R2Client { R2Client(credentials: credentials, bucket: bucket) }
   private func text(_ zh: String, _ en: String) -> String { language.hasPrefix("en") ? en : zh }
+  private var visibleObjects: [R2Object] {
+    objects.filter { search.isEmpty || $0.key.localizedCaseInsensitiveContains(search) }
+  }
+  private var visibleFolders: [String] {
+    folders.filter { search.isEmpty || $0.localizedCaseInsensitiveContains(search) }
+  }
+  private var loadedSize: Int64 {
+    objects.reduce(0) { total, object in
+      let (sum, overflow) = total.addingReportingOverflow(object.size)
+      return overflow ? Int64.max : sum
+    }
+  }
   var body: some View {
     List {
       ReadOnlyNotice(api: credentials)
+      if loaded {
+        Section {
+          ListMetricStrip(metrics: [
+            (text("已载入文件", "Loaded files"), objects.count.formatted()),
+            (text("文件夹", "Folders"), folders.count.formatted()),
+            (
+              text("已载入大小", "Loaded size"),
+              ByteCountFormatter.string(fromByteCount: loadedSize, countStyle: .file)
+            ),
+          ])
+        } footer: {
+          if continuation != nil { Text(text("当前目录还有更多文件", "More objects remain in this folder")) }
+        }
+      }
       if let notice { Section { Text(notice).foregroundStyle(.secondary) } }
       if let error {
         Section {
@@ -56,60 +82,83 @@ struct ObjectBrowser: View {
           Label(text("上一级", "Parent folder"), systemImage: "arrow.turn.up.left")
         }
       }
-      ForEach(
-        folders.filter { search.isEmpty || $0.localizedCaseInsensitiveContains(search) }, id: \.self
-      ) { folder in
+      ForEach(visibleFolders, id: \.self) { folder in
         Button {
           prefix = folder
         } label: {
           Label(String(folder.dropFirst(prefix.count)), systemImage: "folder")
         }
       }
-      ForEach(objects.filter { search.isEmpty || $0.key.localizedCaseInsensitiveContains(search) })
-      { object in
-        VStack(alignment: .leading, spacing: 5) {
-          Text(
-            object.key.hasPrefix(prefix) ? String(object.key.dropFirst(prefix.count)) : object.key
-          ).lineLimit(2)
-          Text(ByteCountFormatter.string(fromByteCount: object.size, countStyle: .file)).font(
-            .caption
-          ).foregroundStyle(.secondary).monospacedDigit()
-          Menu {
-            Button(text("详情", "Details"), systemImage: "info.circle") {
-              Task {
-                await run {
-                  let metadata = try await client.info(object.key)
-                  details = metadata.sorted { $0.key < $1.key }.map { "\($0.key)\n\($0.value)" }
-                    .joined(separator: "\n\n")
+      ForEach(visibleObjects) { object in
+        VStack(alignment: .leading, spacing: 8) {
+          HStack(alignment: .top) {
+            Text(
+              object.key.hasPrefix(prefix) ? String(object.key.dropFirst(prefix.count)) : object.key
+            )
+            .font(.body.weight(.medium)).lineLimit(2).textSelection(.enabled)
+            Spacer(minLength: 8)
+            Menu {
+              Button(text("详情", "Details"), systemImage: "info.circle") {
+                Task {
+                  await run {
+                    let metadata = try await client.info(object.key)
+                    details = metadata.sorted { $0.key < $1.key }.map { "\($0.key)\n\($0.value)" }
+                      .joined(separator: "\n\n")
+                  }
                 }
               }
-            }
-            Button(text("下载", "Download"), systemImage: "arrow.down.circle") {
+              if let url = client.publicURL(object.key) {
+                ShareLink(item: url) {
+                  Label(text("分享链接", "Share link"), systemImage: "square.and.arrow.up")
+                }
+                Button(text("复制 Markdown", "Copy Markdown"), systemImage: "doc.on.doc") {
+                  UIPasteboard.general.string = R2Client.markdown(key: object.key, url: url)
+                }
+              }
+              Button(text("复制对象…", "Copy object…"), systemImage: "doc.on.doc") {
+                copyName = ""
+                copying = object
+              }.disabled(!credentials.allowWrites)
+              Button(text("删除…", "Delete…"), systemImage: "trash", role: .destructive) {
+                deleting = object
+              }.disabled(!credentials.allowWrites)
+            } label: {
+              Label(text("操作", "Actions"), systemImage: "ellipsis.circle")
+            }.labelStyle(.iconOnly).disabled(busy)
+          }
+          HStack(spacing: 10) {
+            VStack(alignment: .leading, spacing: 3) {
+              Text(ByteCountFormatter.string(fromByteCount: object.size, countStyle: .file))
+              if !object.modified.isEmpty {
+                Text(listDate(object.modified, locale: locale)).lineLimit(1)
+              }
+            }.font(.caption.monospacedDigit()).foregroundStyle(.secondary)
+            Spacer(minLength: 4)
+            Button {
+              UIPasteboard.general.string =
+                client.publicURL(object.key)?.absoluteString ?? object.key
+              notice =
+                client.publicURL(object.key) == nil
+                ? text("已复制对象名称", "Object key copied") : text("已复制链接", "Link copied")
+            } label: {
+              Label(
+                client.publicURL(object.key) == nil
+                  ? text("复制名称", "Copy key") : text("复制链接", "Copy link"), systemImage: "doc.on.doc")
+            }.labelStyle(.iconOnly).buttonStyle(.borderless).disabled(busy)
+            Button {
               Task {
                 await run {
                   exportURL = try await client.download(object.key, expectedETag: object.etag)
                 }
               }
-            }
-            if let url = client.publicURL(object.key) {
-              ShareLink(item: url) {
-                Label(text("分享链接", "Share link"), systemImage: "square.and.arrow.up")
-              }
-              Button(text("复制 Markdown", "Copy Markdown"), systemImage: "doc.on.doc") {
-                UIPasteboard.general.string = R2Client.markdown(key: object.key, url: url)
-              }
-            }
-            Button(text("复制对象…", "Copy object…"), systemImage: "doc.on.doc") {
-              copyName = ""
-              copying = object
-            }.disabled(!credentials.allowWrites)
-            Button(text("删除…", "Delete…"), systemImage: "trash", role: .destructive) {
-              deleting = object
-            }.disabled(!credentials.allowWrites)
-          } label: {
-            Label(text("操作", "Actions"), systemImage: "ellipsis.circle")
-          }.disabled(busy)
-        }
+            } label: {
+              Label(text("下载", "Download"), systemImage: "arrow.down.circle")
+            }.labelStyle(.iconOnly).buttonStyle(.borderless).disabled(busy)
+          }
+        }.padding(.vertical, 3)
+      }
+      if loaded && !search.isEmpty && visibleObjects.isEmpty && visibleFolders.isEmpty {
+        ContentUnavailableView.search(text: search)
       }
       if let continuation {
         Button(text("加载更多", "Load more")) { Task { await load(after: continuation) } }
@@ -124,6 +173,7 @@ struct ObjectBrowser: View {
       }
     }
     .navigationTitle(prefix.isEmpty ? bucket : prefix)
+    .navigationSubtitle(text("文件、文件夹与下载链接", "Files, folders and download links"))
     .onDrop(of: [UTType.fileURL.identifier], isTargeted: $isDropTargeted) { providers in
       receiveDrop(providers)
     }
@@ -391,8 +441,11 @@ struct ObjectBrowser: View {
     }
   }
   nonisolated private static func prepareImage(_ image: UIImage) async throws -> URL {
-    guard let data = image.pngData() else { throw DeckError("无法转换为 PNG", "Could not convert to PNG") }
-    let url = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString + ".png")
+    guard let data = image.pngData() else {
+      throw DeckError("无法转换为 PNG", "Could not convert to PNG")
+    }
+    let url = FileManager.default.temporaryDirectory.appendingPathComponent(
+      UUID().uuidString + ".png")
     try data.write(to: url, options: .atomic)
     return url
   }

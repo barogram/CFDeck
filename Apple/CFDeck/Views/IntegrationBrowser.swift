@@ -59,10 +59,20 @@ struct IntegrationBrowser: View {
     if kind == "pangolin" { return "/org/\(escaped(resource))/\(active)" }
     return "/" + active
   }
+  private var summaryMetrics: [(String, String)] {
+    var values = [(kind == "pangolin" || kind == "resend" ? text("本页资源", "Resources on this page")
+      : text("设备", "Devices"), rows.count.formatted())]
+    let known = rows.compactMap { $0["online"] as? Bool }
+    if !known.isEmpty {
+      values.append((text("在线", "Online"), known.filter { $0 }.count.formatted()))
+      values.append((text("离线", "Offline"), known.filter { !$0 }.count.formatted()))
+    }
+    return values
+  }
   var body: some View {
     List {
       ReadOnlyNotice(api: api)
-      Section {
+      if scopes.count > 1 {
         Picker(text("资源", "Resources"), selection: Binding(get: { active }, set: { section = $0 }))
         {
           ForEach(scopes, id: \.0) { Text($0.1).tag($0.0) }
@@ -74,19 +84,25 @@ struct IntegrationBrowser: View {
           Button(text("重试", "Retry")) { Task { await load() } }
         }
       }
+      if loaded && active != "usage" {
+        ListMetricStrip(metrics: summaryMetrics)
+      }
       ForEach(Array(rows.enumerated()), id: \.offset) { _, row in
         let identifier = rowID(row)
         VStack(alignment: .leading, spacing: 7) {
           Text(rowName(row)).font(.headline)
           if let online = row["online"] as? Bool {
-            Label(
-              online ? text("在线", "Online") : text("离线", "Offline"),
-              systemImage: online ? "circle.fill" : "circle"
-            ).font(.caption).foregroundStyle(online ? .green : .secondary)
+            ListStatus(text: online ? text("在线", "Online") : text("离线", "Offline"),
+              color: online ? .green : .secondary)
           }
           if let addresses = row["addresses"] as? [String] ?? row["ipAddresses"] as? [String] {
             ForEach(addresses, id: \.self) { address in
-              Text(address).font(.system(.caption, design: .monospaced)).textSelection(.enabled)
+              HStack {
+                Text(address).font(.system(.caption, design: .monospaced)).textSelection(.enabled)
+                Button(text("复制 IP", "Copy IP"), systemImage: "doc.on.doc") {
+                  UIPasteboard.general.string = address
+                }.labelStyle(.iconOnly).buttonStyle(.borderless)
+              }
             }
           }
           Menu {
@@ -142,10 +158,11 @@ struct IntegrationBrowser: View {
           }.disabled(
             rows.isEmpty || busy || (kind == "resend" && !more)
               || (kind == "pangolin" && rows.count < 50))
-        }
+        }.buttonStyle(.borderless)
       }
     }
     .navigationTitle(name)
+    .navigationSubtitle(scopes.first { $0.0 == active }?.1 ?? "")
     .overlay { if busy { ProgressView() } }
     .refreshable { await load() }
     .onChange(of: active) { _, _ in

@@ -7,6 +7,7 @@ struct EmailRouting: View {
   @Environment(\.locale) private var locale
   @State private var rules: [JSON] = []
   @State private var addresses: [JSON] = []
+  @State private var verifiedCount: Int?
   @State private var catchAll: JSON?
   @State private var status = ""
   @State private var error: String?
@@ -23,11 +24,24 @@ struct EmailRouting: View {
   private func text(_ zh: String, _ en: String) -> String {
     locale.identifier.hasPrefix("en") ? en : zh
   }
+  private var pageSummary: some View {
+    let flags = rules.compactMap { row -> Bool? in
+      if case .bool(let flag) = row["enabled"] { return flag }
+      return nil
+    }
+    let complete = flags.count == rules.count
+    return ListMetricStrip(metrics: [
+      (text("本页规则", "Rules on page"), rules.count.formatted()),
+      (text("本页启用", "Enabled on page"), complete ? flags.filter { $0 }.count.formatted() : "—"),
+      (text("已验证地址", "Verified addresses"), verifiedCount?.formatted() ?? "—"),
+    ])
+  }
   var body: some View {
     List {
       ReadOnlyNotice(api: api)
       Section(text("路由状态", "Routing status")) {
         Text(status.isEmpty ? "—" : status)
+        if loaded { pageSummary }
         NavigationLink(text("收信设置与 MX / SPF", "Mail delivery & MX / SPF")) {
           EmailDNSView(mail: api, zone: zone) { await load() }
         }
@@ -43,9 +57,10 @@ struct EmailRouting: View {
           VStack(alignment: .leading, spacing: 6) {
             Text(ruleName(rule)).font(.headline)
             Text(actionSummary(rule)).font(.caption).foregroundStyle(.secondary)
-            Text(
-              (rule["enabled"] == .bool(true)) ? text("已启用", "Enabled") : text("已停用", "Disabled")
-            ).font(.caption)
+            if case .bool(let enabled) = rule["enabled"] {
+              ListStatus(text: enabled ? text("已启用", "Enabled") : text("已停用", "Disabled"),
+                color: enabled ? .green : .secondary)
+            }
             HStack {
               WriteButton(api: api, title: text("编辑…", "Edit…"), icon: "pencil", resume: true) {
                 editor = EmailEditor(rule: rule, catchAll: false)
@@ -62,22 +77,27 @@ struct EmailRouting: View {
             }.disabled(busy)
           }
         }
-        HStack {
-          Button(text("上一页", "Previous")) {
-            page -= 1
-            Task { await load() }
-          }.disabled(page <= 1 || busy)
-          Spacer()
-          Text(String(page)).monospacedDigit()
-          Spacer()
-          Button(text("下一页", "Next")) {
-            page += 1
-            Task { await load() }
-          }.disabled(rules.count < 50 || busy)
+        if page > 1 || rules.count >= 50 {
+          HStack {
+            Button(text("上一页", "Previous")) {
+              page -= 1
+              Task { await load() }
+            }.disabled(page <= 1 || busy)
+            Spacer()
+            Text(String(page)).monospacedDigit()
+            Spacer()
+            Button(text("下一页", "Next")) {
+              page += 1
+              Task { await load() }
+            }.disabled(rules.count < 50 || busy)
+          }.buttonStyle(.borderless)
         }
       }
       Section("Catch-all") {
         if let catchAll {
+          if case .bool(let active) = catchAll["enabled"] {
+            ListStatus(text: active ? text("已启用", "Enabled") : text("已停用", "Disabled"), color: active ? .green : .secondary)
+          }
           Text(actionSummary(catchAll))
           WriteButton(
             api: api, title: text("配置 Catch-all…", "Configure catch-all…"), icon: "pencil",
@@ -113,7 +133,8 @@ struct EmailRouting: View {
         }
         .disabled(busy)
       }
-    }.navigationTitle(text("邮件路由", "Email Routing"))
+    }.navigationTitle(zone.name)
+      .navigationSubtitle(text("邮件路由", "Email Routing"))
       .toolbar {
         WriteButton(api: api, title: text("添加规则…", "Add rule…"), resume: true) {
           editor = EmailEditor(rule: nil, catchAll: false)
@@ -184,7 +205,13 @@ struct EmailRouting: View {
   }
   private func actionSummary(_ rule: JSON) -> String {
     rule["actions"].items.map { action in
-      let type = action["type"].string
+      let type: String
+      switch action["type"].string {
+      case "forward": type = text("转发", "Forward")
+      case "drop": type = text("丢弃", "Drop")
+      case "worker": type = "Worker"
+      default: type = action["type"].string
+      }
       let values = action["value"].items.map(\.string)
       return type + (values.isEmpty ? "" : " → " + values.joined(separator: ", "))
     }.joined(separator: "\n")
@@ -197,10 +224,11 @@ struct EmailRouting: View {
     loaded = false
     do {
       let data = try await api.json("GET", path)
-      status =
-        data["enabled"] == .bool(true)
-        ? text("已启用", "Enabled") : text("未启用", "Not enabled")
-    } catch { self.error = error.localizedDescription }
+      status = RoutingState(data).label(locale)
+    } catch {
+      status = RoutingState.unknown.label(locale)
+      self.error = error.localizedDescription
+    }
     do {
       let result = try await api.json(
         "GET", path + "/rules", query: ["page": String(page), "per_page": "50"])
@@ -217,8 +245,12 @@ struct EmailRouting: View {
       catchAll = nil
       self.error = error.localizedDescription
     }
-    do { addresses = try await api.mailAddresses() } catch {
+    do {
+      addresses = try await api.mailAddresses()
+      verifiedCount = addresses.compactMap(\.verifiedEmail).count
+    } catch {
       addresses = []
+      verifiedCount = nil
       self.error = error.localizedDescription
     }
   }

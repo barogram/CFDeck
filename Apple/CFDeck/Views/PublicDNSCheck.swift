@@ -59,6 +59,9 @@ struct PublicDNSCheck: View {
             if let checked {
               LabeledContent(l.t("查询时间", "Checked")) { Text(checked, style: .time) }
             }
+            if let answers = result.Answer, !answers.isEmpty {
+              LabeledContent(l.t("应答记录", "Answers"), value: answers.count.formatted())
+            }
             if result.AD == true {
               Label(l.t("DNSSEC 已验证", "DNSSEC validated"), systemImage: "checkmark.shield")
             }

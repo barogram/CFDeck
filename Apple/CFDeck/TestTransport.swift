@@ -81,18 +81,20 @@
         for (key, value) in body.fields { mailRule[key] = value }
         mailRule["modified"] = "2026-12-25T10:00:00Z"
         response = mailRule
+      case ("GET", "/client/v4/zones/docs/dns_records"), ("GET", "/client/v4/zones/home/dns_records"):
+        response = []
       case ("GET", "/client/v4/zones/site/dns_records"):
-        let search =
-          URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems?.first(where: {
-            $0.name == "search"
-          })?.value ?? ""
+        let query = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems ?? []
+        let search = query.first { $0.name == "search" }?.value ?? ""
+        let type = query.first { $0.name == "type" }?.value ?? ""
         let edge: JSON = [
           "id": "cdn", "type": "A", "name": "cdn.example.org", "content": "192.0.2.24",
           "ttl": .number(1), "proxied": .bool(true), "proxiable": .bool(true),
         ]
         response = .array(
           [record, edge].filter {
-            search.isEmpty || $0["name"].string.contains(search)
+            (search.isEmpty || $0["name"].string.contains(search))
+              && (type.isEmpty || $0["type"].string == type)
           })
       case ("GET", "/client/v4/zones/site/dns_records/entry"): response = record
       case ("PATCH", "/client/v4/zones/site/dns_records/entry"):
@@ -163,6 +165,8 @@
         response = ["buckets": [["name": "assets"], ["name": "archive"]]]
       case ("GET", _) where path.hasSuffix("/workers/workers"):
         response = [worker]
+      case ("GET", _) where path.hasSuffix("/workers/scripts/weather/versions"):
+        response = ["items": [["id": "weather-release", "metadata": ["source": "wrangler"]]]]
       case ("GET", _) where path.hasSuffix("/workers/workers/worker-id"):
         response = worker
       case ("PATCH", _) where path.hasSuffix("/workers/workers/worker-id"):
@@ -175,15 +179,28 @@
         response = ["bucketId":"fixture", "domain":"pub-assets.r2.dev", "enabled":.bool(false)]
       case ("GET", _) where path.hasSuffix("/ai-gateway/gateways"): response = [["id": "assistant"]]
       case ("GET", _) where path.hasSuffix("/pages/projects"): response = [["name": "notes"]]
+      case ("GET", _) where path.hasSuffix("/intel/whois"):
+        response = ["domain": "example.com", "registrar": "Example Registrar", "expiration_date": "2031-08-12T18:00:00Z"]
+      case ("GET", _) where path.hasSuffix("/registrar/domain-search"):
+        response = ["domains": [["name": "river-notes.dev", "registrable": .bool(true),
+          "pricing": ["currency": "USD", "registration_cost": "10.11", "renewal_cost": "11.23"]]]]
+      case ("POST", _) where path.hasSuffix("/registrar/domain-check"):
+        guard let data = request.httpBody, try JSON(data: data) == ["domains": ["river-notes.dev"]] else {
+          throw DeckError.unexpected
+        }
+        response = ["domains": [["name": "river-notes.dev", "registrable": .bool(false), "reason": "domain_unavailable"]]]
       case ("GET", _) where path.hasSuffix("/registrar/registrations"):
         let date = ISO8601DateFormatter().string(from: Date().addingTimeInterval(12 * 86400))
         response = [
           ["domain_name": "example.org", "registry_expires_at": .string(date)],
-          ["domain_name": "example.net", "registry_expires_at": "2030-07-15"],
+          ["domain_name": "example.net", "status": "transfer_pending", "expires_at": .null],
         ]
       default: throw DeckError.unexpected
       }
-      let envelope: JSON = ["success": .bool(true), "result": response]
+      var envelope: JSON = ["success": .bool(true), "result": response]
+      if path.hasSuffix("/dns_records") {
+        envelope["result_info"] = ["total_count": .number(Decimal(response.items.count))]
+      }
       return try JSONEncoder().encode(envelope)
     }
   }

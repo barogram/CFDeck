@@ -9,6 +9,19 @@ private let workerDraftRow: JSON = [
 ]
 
 final class ResourceEditingTests: XCTestCase {
+  func testListShortcutUsesScriptNameAndProjectName() {
+    let api = API(accountID: "account-a", secret: "fixture", allowWrites: false)
+    let worker = Endpoint(.workers, api: api)
+    XCTAssertEqual(worker.shortcut(for: workerDraftRow)?.path, api.root + "/workers/scripts/notes/versions")
+    XCTAssertNil(worker.shortcut(for: ["id": "worker-id"]))
+    XCTAssertEqual(Endpoint(.scripts, api: api).shortcut(for: ["id": "reports"])?.path,
+      api.root + "/workers/scripts/reports/versions")
+    XCTAssertEqual(Endpoint(.pages, api: api).shortcut(for: ["id": "a", "name": "docs"])?.path,
+      api.root + "/pages/projects/docs/deployments")
+    XCTAssertEqual(Endpoint(.gateways, api: api).shortcut(for: ["id": "summary"])?.path,
+      api.root + "/ai-gateway/gateways/summary/logs")
+  }
+
   func testEveryResourceActionHasFieldsAndLocalizedLabels() {
     for kind in Resource.allCases {
       for editing in [true, false] where (editing ? kind.update : kind.create) != nil {

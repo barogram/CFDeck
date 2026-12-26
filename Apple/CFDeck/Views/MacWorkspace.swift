@@ -74,7 +74,7 @@
             row(.tool(.dns), l.t("DNS 搜索", "DNS search"), "magnifyingglass")
             group(
               l.t("域名与网络", "Domains & network"),
-              [.resource(.zones), .resource(.registrar), .tunnel, .access, .mail, .redirects])
+              [.resource(.zones), .tunnel, .access, .mail, .redirects])
             group(
               l.t("计算与存储", "Compute & storage"),
               [
@@ -105,7 +105,7 @@
     }
 
     private func row(_ route: AppRoute, _ title: String, _ icon: String) -> some View {
-      let selected = tab == route
+      let selected = tab == route || (route == .tool(.resource(.zones)) && tab == .tool(.resource(.registrar)))
       return Button {
         floating = false
         tab = route

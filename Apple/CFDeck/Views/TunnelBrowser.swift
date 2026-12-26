@@ -8,6 +8,15 @@ struct TNItem: Identifiable {
     value["name"] as? String ?? value["network"] as? String ?? value["hostname"] as? String ?? id
   }
 }
+private func tunnelStatus(_ raw: String, locale: Locale) -> (String, Color) {
+  switch raw {
+  case "healthy": return (locale.t("健康", "Healthy"), .green)
+  case "degraded": return (locale.t("连接异常", "Degraded"), .orange)
+  case "down": return (locale.t("离线", "Offline"), .secondary)
+  case "inactive": return (locale.t("尚未连接", "Inactive"), .secondary)
+  default: return (raw.isEmpty ? locale.t("状态未知", "Unknown status") : raw, .secondary)
+  }
+}
 struct TNError: LocalizedError {
   let message: String
   var errorDescription: String? { message }
@@ -54,10 +63,21 @@ struct TunnelBrowser: View {
   private func t(_ zh: String, _ en: String) -> String {
     locale.language.languageCode?.identifier == "en" ? en : zh
   }
+  private var matchingRows: [TNItem] {
+    rows.filter { query.isEmpty || $0.name.localizedCaseInsensitiveContains(query) }
+  }
   var body: some View {
     List {
       ReadOnlyNotice(api: api)
       if let error { Text(error).foregroundStyle(.orange) }
+      if loaded {
+        ListMetricStrip(metrics: [
+          (t("隧道", "Tunnels"), rows.count.formatted()),
+          (t("健康", "Healthy"), rows.filter { $0.value["status"] as? String == "healthy" }.count.formatted()),
+          (t("连接异常", "Degraded"), rows.filter { $0.value["status"] as? String == "degraded" }.count.formatted()),
+          (t("离线", "Offline"), rows.filter { $0.value["status"] as? String == "down" }.count.formatted()),
+        ])
+      }
       Section {
         NavigationLink(t("私网路由", "Private routes")) {
           TNCollection(
@@ -75,16 +95,23 @@ struct TunnelBrowser: View {
       }
       Section(t("隧道", "Tunnels")) {
         if busy { ProgressView() }
-        ForEach(rows.filter { query.isEmpty || $0.name.localizedCaseInsensitiveContains(query) }) {
-          row in
+        ForEach(matchingRows) { row in
           NavigationLink {
             TNDetail(api: api, accountID: accountID, tunnel: row)
           } label: {
             VStack(alignment: .leading) {
               Text(row.name).font(.headline)
-              Text(row.value["status"] as? String ?? "").font(.caption).foregroundStyle(.secondary)
+              let status = tunnelStatus(row.value["status"] as? String ?? "", locale: locale)
+              ListStatus(text: status.0, color: status.1)
+              if let connections = row.value["connections"] as? [[String: Any]] {
+                Text(t("\(connections.count) 个连接", "\(connections.count) connections"))
+                  .font(.caption).foregroundStyle(.secondary)
+              }
             }
           }
+        }
+        if loaded && !busy && !query.isEmpty && matchingRows.isEmpty && error == nil {
+          ContentUnavailableView.search(text: query)
         }
         if loaded && !busy && rows.isEmpty && error == nil {
           EmptyResource(title: t("没有隧道", "No tunnels"), systemImage: "network") {
@@ -197,7 +224,10 @@ struct TNDetail: View {
       if let error { Text(error).foregroundStyle(.orange).textSelection(.enabled) }
       Section(t("隧道", "Tunnel")) {
         LabeledContent("ID", value: tunnel.id).font(.caption.monospaced()).textSelection(.enabled)
-        LabeledContent(t("状态", "Status"), value: current["status"] as? String ?? "")
+        if let raw = current["status"] as? String {
+          let status = tunnelStatus(raw, locale: locale)
+          LabeledContent(t("状态", "Status")) { ListStatus(text: status.0, color: status.1) }
+        }
         VStack(alignment: .leading, spacing: 5) {
           Text(t("名称", "Name")).font(.caption).foregroundStyle(.secondary)
           TextField(t("名称", "Name"), text: $name)
@@ -564,13 +594,29 @@ struct TNCollection: View {
     List {
       ReadOnlyNotice(api: api)
       if let error { Text(error).foregroundStyle(.orange) }
+      if loaded {
+        ListMetricStrip(metrics: [
+          (kind == "network" ? t("虚拟网络", "Virtual networks") : t("私网路由", "Private routes"), rows.count.formatted()),
+          (kind == "network" ? t("默认网络", "Default networks") : t("关联隧道", "Linked tunnels"),
+            kind == "network"
+              ? rows.filter { $0.value["is_default_network"] as? Bool == true }.count.formatted()
+              : Set(rows.compactMap { $0.value["tunnel_id"] as? String }).count.formatted()),
+        ])
+      }
       ForEach(rows) { row in
         Button {
           editor = row
         } label: {
           VStack(alignment: .leading) {
             Text(row.name)
-            Text(row.value["comment"] as? String ?? "").font(.caption).foregroundStyle(.secondary)
+            if let comment = row.value["comment"] as? String, !comment.isEmpty {
+              Text(comment).font(.caption).foregroundStyle(.secondary)
+            }
+            if kind == "network", row.value["is_default_network"] as? Bool == true {
+              ListStatus(text: t("默认网络", "Default network"), color: .blue)
+            } else if let tunnel = row.value["tunnel_name"] as? String {
+              Text(tunnel).font(.caption).foregroundStyle(.secondary)
+            }
           }
         }.swipeActions {
           Button(t("删除", "Delete"), role: .destructive) { deleting = row }.disabled(

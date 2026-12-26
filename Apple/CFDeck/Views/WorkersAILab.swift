@@ -87,10 +87,13 @@ struct WorkersAILab: View {
   }
   private var modelCatalog: some View {
     Section(text("模型目录", "Model catalog")) {
-      TextField(text("搜索模型", "Search models"), text: $search)
-        .textInputAutocapitalization(.never).autocorrectionDisabled().submitLabel(.search)
-        .onSubmit { searchModels() }
-      Button(text("搜索", "Search")) { searchModels() }.disabled(loadingCatalog)
+      HStack(spacing: 12) {
+        TextField(text("搜索模型", "Search models"), text: $search)
+          .textInputAutocapitalization(.never).autocorrectionDisabled().submitLabel(.search)
+          .onSubmit { searchModels() }
+        Button(text("搜索", "Search")) { searchModels() }.disabled(loadingCatalog)
+          .buttonStyle(.borderless)
+      }
       if loadingCatalog {
         ProgressView()
       } else if let catalogError {
@@ -99,14 +102,18 @@ struct WorkersAILab: View {
           Task { await loadModels(search: submittedSearch, page: page) }
         }
       } else if let catalog {
+        ListMetricStrip(metrics: [
+          (text("本页模型", "Models on this page"), catalog.models.count.formatted()),
+          (text("页码", "Page"), page.formatted()),
+        ])
         if catalog.models.isEmpty {
           Text(text("未找到模型", "No models found")).foregroundStyle(.secondary)
         }
         ForEach(catalog.models, id: \.name) { model in
           VStack(alignment: .leading) {
-            Text(model.name).font(.headline)
+            Text(model.name).font(.subheadline.weight(.medium)).lineLimit(2).textSelection(.enabled)
             if let description = model.description {
-              Text(description).font(.caption).foregroundStyle(.secondary)
+              Text(description).font(.caption).foregroundStyle(.secondary).lineLimit(3)
             }
           }
         }

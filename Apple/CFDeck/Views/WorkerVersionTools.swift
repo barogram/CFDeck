@@ -33,10 +33,25 @@ struct WorkerVersionTools: View {
       }
       if !status.isEmpty { Text(status).foregroundStyle(.green).textSelection(.enabled) }
       if loaded {
+        if let latest {
+          ListMetricStrip(metrics: [
+            (l.t("绑定", "Bindings"), latest["env"].fields.count.formatted()),
+            (
+              l.t("文本变量", "Text variables"),
+              latest["env"].fields.values.filter { $0["type"] == "plain_text" }.count.formatted()
+            ),
+          ])
+        }
         Section {
           if let latest {
             LabeledContent(l.t("最新版本", "Latest version"), value: latest["id"].string)
-              .font(.footnote.monospaced())
+              .font(.footnote.monospaced()).lineLimit(1).truncationMode(.middle).textSelection(
+                .enabled)
+            let created = latest["metadata"]["created_on"].string
+            if !created.isEmpty {
+              LabeledContent(l.t("创建时间", "Created"), value: listDate(created, locale: l))
+                .font(.caption.monospacedDigit()).foregroundStyle(.secondary)
+            }
           }
           WriteButton(
             api: store.api, title: l.t("选择 JavaScript 模块…", "Choose JavaScript module…"),
@@ -70,7 +85,8 @@ struct WorkerVersionTools: View {
                   }
                 }
               } else {
-                LabeledContent(key, value: value["type"].string).foregroundStyle(.secondary)
+                LabeledContent(key, value: bindingType(value["type"].string)).foregroundStyle(
+                  .secondary)
               }
             }
             WriteButton(api: store.api, title: l.t("添加文本变量…", "Add text variable…"), resume: true) {
@@ -89,6 +105,9 @@ struct WorkerVersionTools: View {
     }
     .disabled(busy)
     .navigationTitle(l.t("新版本与变量", "Versions & variables"))
+    .navigationSubtitle(
+      l.t("上传模块或修改文本变量以创建版本", "Create a version from a module or text variable change")
+    )
     .task { await load() }
     .refreshable { await load() }
     .fileImporter(
@@ -128,6 +147,20 @@ struct WorkerVersionTools: View {
     }
   }
 
+  private func bindingType(_ type: String) -> String {
+    switch type {
+    case "secret_text": return l.t("加密变量", "Secret")
+    case "kv_namespace": return "KV"
+    case "r2_bucket": return l.t("R2 存储桶", "R2 bucket")
+    case "d1": return "D1"
+    case "service": return l.t("服务绑定", "Service binding")
+    case "durable_object_namespace": return "Durable Object"
+    case "queue": return l.t("消息队列", "Queue")
+    case "ai": return "Workers AI"
+    case "assets": return l.t("静态资源", "Static assets")
+    default: return type
+    }
+  }
   private func load() async {
     guard !busy else { return }
     busy = true

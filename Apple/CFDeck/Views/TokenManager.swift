@@ -87,6 +87,14 @@ private struct TokenInventory: View {
           Button(l.t("重试", "Retry")) { Task { await load() } }
         }
       }
+      if page > 0 {
+        ListMetricStrip(metrics: [
+          (more ? l.t("已载入令牌", "Loaded tokens") : l.t("令牌", "Tokens"), rows.count.formatted()),
+          (l.t("有效", "Active"), rows.filter { $0["status"] == "active" }.count.formatted()),
+          (l.t("已停用", "Disabled"), rows.filter { $0["status"] == "disabled" }.count.formatted()),
+          (l.t("已过期", "Expired"), rows.filter { $0["status"] == "expired" }.count.formatted()),
+        ])
+      }
       if !rows.isEmpty {
         Picker(l.t("状态", "Status"), selection: $status) {
           Text(l.t("全部", "All")).tag("")
@@ -103,13 +111,17 @@ private struct TokenInventory: View {
         } label: {
           VStack(alignment: .leading, spacing: 5) {
             Text(row["name"].string).font(.headline)
-            HStack {
-              Text(tokenStatus(row["status"].string, l))
-                .foregroundStyle(row["status"].string == "active" ? Color.green : .secondary)
-              if !row["expires_on"].string.isEmpty {
-                Text(l.t("到期 ", "Expires ") + row["expires_on"].string.prefix(10))
-              }
-            }.font(.caption)
+            ListStatus(text: tokenStatus(row["status"].string, l),
+              color: row["status"].string == "active" ? .green
+                : row["status"].string == "expired" ? .orange : .secondary)
+            if !row["expires_on"].string.isEmpty {
+              Text(l.t("到期 ", "Expires ") + listDate(row["expires_on"].string, locale: l))
+                .font(.caption).foregroundStyle(.secondary)
+            }
+            if case .array(let policies) = row["policies"] {
+              Text(l.t("\(policies.count) 项授权策略", "\(policies.count) policies"))
+                .font(.caption).foregroundStyle(.secondary)
+            }
           }
         }
       }
@@ -229,7 +241,7 @@ private struct CloudTokenDetail: View {
                 "not_before": l.t("生效", "Valid from"), "expires_on": l.t("到期", "Expires"),
                 "last_used_on": l.t("上次使用", "Last used"), "modified_on": l.t("上次修改", "Modified"),
               ]
-              LabeledContent(titles[key] ?? key, value: live[key].string).font(.caption)
+              LabeledContent(titles[key] ?? key, value: listDate(live[key].string, locale: l)).font(.caption)
             }
           }
         }

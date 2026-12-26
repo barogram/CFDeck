@@ -260,7 +260,10 @@ struct API: Sendable {
     _ method: String, _ path: String, query: [String: String] = [:], body: Data? = nil,
     contentType: String = "application/json", purpose: String = "", analytics: Bool = false
   ) throws -> URLRequest {
-    guard method == "GET" || allowWrites || (analytics && method == "POST" && path == "/graphql")
+    // 可用性查询使用 POST 传递域名清单，仅对当前账户的精确路径放行。
+    let domainCheck = connection == nil && method == "POST" && path == root + "/registrar/domain-check"
+    guard method == "GET" || allowWrites || domainCheck
+      || (analytics && method == "POST" && path == "/graphql")
     else { throw DeckError.denied }
     guard path.hasPrefix("/"), !path.hasPrefix("//"), !path.contains("?"), !path.contains("#"),
       !path.split(separator: "/").contains(where: {
@@ -292,7 +295,7 @@ struct API: Sendable {
     req.httpBody = body
     if body != nil { req.setValue(contentType, forHTTPHeaderField: "Content-Type") }
     req.setValue("Bearer " + credential, forHTTPHeaderField: "Authorization")
-    req.setValue("CFDeck/0.1.0", forHTTPHeaderField: "User-Agent")
+    req.setValue("CFDeck/0.1.1", forHTTPHeaderField: "User-Agent")
     return req
   }
 
