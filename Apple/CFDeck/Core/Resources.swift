@@ -2,7 +2,8 @@ import Foundation
 
 enum Resource: String, Sendable, CaseIterable {
   case zones, registrar, buckets, bucketDomains, workers, scripts, versions, deployments
-  case workerDomains, workerRoutes, pages, pageDomains, pageBuilds, gateways, logs, routes,
+  case workerDomains, workerRoutes, pages, pageDomains, pageBuilds, gateways, gatewayDomains, logs,
+    routes,
     routeVersions, routeDeployments
   case certificates, origins, aliases, secrets
 
@@ -11,7 +12,8 @@ enum Resource: String, Sendable, CaseIterable {
     case .zones: return ("站点", "Sites")
     case .registrar: return ("域名注册", "Registrar")
     case .buckets: return ("R2 存储桶", "R2 buckets")
-    case .bucketDomains, .workerDomains, .pageDomains: return ("自定义域名", "Custom domains")
+    case .bucketDomains, .workerDomains, .pageDomains, .gatewayDomains:
+      return ("自定义域名", "Custom domains")
     case .workers: return ("Workers", "Workers")
     case .scripts: return ("已部署脚本", "Deployed scripts")
     case .versions, .routeVersions: return ("版本", "Versions")
@@ -35,13 +37,15 @@ enum Resource: String, Sendable, CaseIterable {
     case .registrar: return .registrar
     case .buckets, .bucketDomains: return .r2
     case .pages, .pageDomains, .pageBuilds: return .pages
-    case .gateways, .logs, .routes, .routeVersions, .routeDeployments, .aliases: return .gateway
+    case .gateways, .gatewayDomains, .logs, .routes, .routeVersions, .routeDeployments, .aliases:
+      return .gateway
     default: return .workers
     }
   }
   var create: String? {
     switch self {
     case .zones, .buckets, .bucketDomains, .workers, .workerRoutes, .pages, .pageDomains, .gateways,
+      .gatewayDomains,
       .routes, .routeVersions, .aliases:
       return "POST"
     case .workerDomains, .secrets: return "PUT"
@@ -50,7 +54,7 @@ enum Resource: String, Sendable, CaseIterable {
   }
   var update: String? {
     switch self {
-    case .zones, .registrar, .workers, .pages, .buckets, .routes: return "PATCH"
+    case .zones, .registrar, .workers, .pages, .buckets, .routes, .logs: return "PATCH"
     case .workerRoutes, .workerDomains, .gateways, .bucketDomains, .secrets, .aliases: return "PUT"
     default: return nil
     }
@@ -65,6 +69,7 @@ enum Resource: String, Sendable, CaseIterable {
     switch self {
     case .buckets, .pages, .pageDomains, .secrets: return row["name"].string
     case .registrar: return row.first("domain_name", "name", "domain")
+    case .gatewayDomains: return row["hostname"].string
     case .bucketDomains: return row.first("domain", "hostname")
     case .routeVersions: return row["version_id"].string
     case .routeDeployments: return row["deployment_id"].string
@@ -138,7 +143,9 @@ struct Endpoint: Sendable {
     case .bucketDomains: path = parent + "/domains/custom"
     case .workers: path = account + "/workers/workers"
     case .scripts: path = account + "/workers/scripts"
-    case .workerDomains: path = account + "/workers/domains"
+    case .workerDomains:
+      path = account + "/workers/domains"
+      if !parent.isEmpty { query["service"] = parent }
     case .workerRoutes: path = "/zones/" + zoneID + "/workers/routes"
     case .versions, .routeVersions: path = parent + "/versions"
     case .deployments, .routeDeployments: path = parent + "/deployments"
@@ -147,6 +154,7 @@ struct Endpoint: Sendable {
     case .pageDomains: path = parent + "/domains"
     case .pageBuilds: path = parent + "/deployments"
     case .gateways: path = account + "/ai-gateway/gateways"
+    case .gatewayDomains: path = parent + "/custom-domains"
     case .logs: path = parent + "/logs"
     case .routes: path = parent + "/routes"
     case .aliases: path = parent + "/model_aliases"
@@ -218,7 +226,8 @@ struct Endpoint: Sendable {
     return PageResult(rows: rows, cursor: after.isEmpty ? nil : after, more: more, total: total)
   }
 
-  func change(_ row: JSON?, payload: JSON) async throws {
+  @discardableResult
+  func change(_ row: JSON?, payload: JSON) async throws -> DeckError? {
     guard api.allowWrites, let method = row == nil ? kind.create : kind.update else {
       throw DeckError.denied
     }
@@ -227,7 +236,10 @@ struct Endpoint: Sendable {
     }
     if row == nil && (kind == .workerDomains || kind == .secrets) {
       let key = kind == .secrets ? "name" : "hostname"
-      let rows = try await page().rows
+      // 从某个 Worker 进入域名列表时有 service 过滤，查重必须覆盖整个账户。
+      var unfiltered = self
+      unfiltered.query.removeValue(forKey: "service")
+      let rows = try await unfiltered.page().rows
       if rows.contains(where: {
         $0[key].string.caseInsensitiveCompare(payload[key].string) == .orderedSame
       }) {
@@ -242,15 +254,57 @@ struct Endpoint: Sendable {
       } else {
         target = try itemPath(row)
       }
-      try await verifyRevision(row)
+      try await verifyRevision(row, changing: Set(payload.fields.keys))
     }
     if kind == .buckets, row != nil {
       var req = try api.build("PATCH", target)
       req.setValue(payload["storageClass"].string, forHTTPHeaderField: "cf-r2-storage-class")
       _ = try await api.send(req)
-    } else {
-      _ = try await api.json(method, target, body: payload)
+      return nil
     }
+    let response = try await api.json(method, target, body: payload)
+    if kind == .logs {
+      // 部分日志接口只确认提交，不会返回评分字段，不能把 HTTP 200 当成已核对。
+      let note = DeckError(
+        "评分已提交，接口未返回可核对的评分。", "Rating submitted. The API did not confirm its value.")
+      do {
+        let updated = try await api.json("GET", target)
+        guard updated["id"] == row?["id"],
+          payload.fields.allSatisfy({ updated[$0.key] == $0.value })
+        else { return note }
+        return nil
+      } catch {
+        return DeckError("评分已提交，重新读取失败，请刷新日志。", "Rating submitted. Refresh the log to verify.")
+      }
+    }
+    if kind == .gatewayDomains, !response["cname_target"].string.isEmpty {
+      let cname = response["cname_target"].string
+      return DeckError("请将该域名的 CNAME 指向 " + cname, "Point the domain’s CNAME to " + cname)
+    }
+    // Worker 路径使用不随改名变化的 ID，Pages 确认时则必须按新项目名寻址。
+    if kind == .workers || kind == .pages {
+      let note = DeckError(
+        "修改已提交，但未能核对结果，请刷新列表后检查。", "Submitted, but verification failed. Refresh the list to check.")
+      let identity = row ?? response
+      let expectedName = payload["name"] == .null ? identity["name"] : payload["name"]
+      guard !identity["id"].string.isEmpty, !expectedName.string.isEmpty else { return note }
+      let key = kind == .workers ? identity["id"].string : expectedName.string
+      do {
+        let actual = try await api.json("GET", path + "/" + key.segment)
+        guard actual["id"] == identity["id"], actual["name"] == expectedName,
+          payload.fields.allSatisfy({ Self.matches($0.value, actual[$0.key]) })
+        else { return note }
+      } catch { return note }
+    }
+    return nil
+  }
+
+  // 服务端会补全可观测性与构建配置默认值，仅核对本次提交的键。
+  private static func matches(_ expected: JSON, _ actual: JSON) -> Bool {
+    if case .object(let fields) = expected, case .object = actual {
+      return fields.allSatisfy { matches($0.value, actual[$0.key]) }
+    }
+    return expected == actual
   }
 
   func remove(_ row: JSON, confirmation: String) async throws {
@@ -261,19 +315,22 @@ struct Endpoint: Sendable {
     _ = try await api.request("DELETE", target)
   }
 
-  func verifyRevision(_ row: JSON) async throws {
+  func verifyRevision(_ row: JSON, changing keys: Set<String> = []) async throws {
     if kind == .secrets {
       guard try await page().rows.contains(row) else { throw DeckError.conflict }
       return
     }
     guard
-      ![.logs, .scripts, .deployments, .routeDeployments, .routeVersions].contains(kind)
+      ![.scripts, .deployments, .routeDeployments, .routeVersions].contains(kind)
     else { return }
     let current = try await api.json("GET", itemPath(row))
     if kind == .zones && current["account"]["id"].string != api.accountID {
       throw DeckError.conflict
     }
-    guard kind.identifier(current) == kind.identifier(row) else { throw DeckError.conflict }
+    guard kind.identifier(current) == kind.identifier(row),
+      row["id"] == .null || current["id"] == row["id"],
+      keys.allSatisfy({ row[$0] == current[$0] })
+    else { throw DeckError.conflict }
     // PUT 会重写整份配置。即使服务未返回时间戳，也要拦住编辑期间新增的安全或计费字段。
     if kind.update == "PUT", current != row { throw DeckError.conflict }
     for key in [

@@ -8,6 +8,11 @@
       "id": "entry", "type": "A", "name": "blog.example.org", "content": "192.0.2.16",
       "ttl": .number(1), "proxied": .bool(false), "proxiable": .bool(true),
     ]
+    private var worker: JSON = [
+      "id": "worker-id", "name": "weather", "logpush": .bool(false),
+      "observability": ["enabled": .bool(true), "logs": ["persist": .bool(true)]],
+      "tags": ["regional", "api"],
+    ]
     private var mailRule: JSON = [
       "id": "test-refactor-mail", "tag": "test-refactor-mail", "name": "",
       "enabled": .bool(true), "priority": .number(47),
@@ -157,7 +162,17 @@
       case ("GET", _) where path.hasSuffix("/r2/buckets"):
         response = ["buckets": [["name": "assets"], ["name": "archive"]]]
       case ("GET", _) where path.hasSuffix("/workers/workers"):
-        response = [["id": "weather", "name": "weather"]]
+        response = [worker]
+      case ("GET", _) where path.hasSuffix("/workers/workers/worker-id"):
+        response = worker
+      case ("PATCH", _) where path.hasSuffix("/workers/workers/worker-id"):
+        guard let data = request.httpBody, try JSON(data: data) == ["name": "weather-edge"] else {
+          throw DeckError.unexpected
+        }
+        worker["name"] = "weather-edge"
+        response = worker
+      case ("GET", _) where path == bucketPath + "/domains/managed":
+        response = ["bucketId":"fixture", "domain":"pub-assets.r2.dev", "enabled":.bool(false)]
       case ("GET", _) where path.hasSuffix("/ai-gateway/gateways"): response = [["id": "assistant"]]
       case ("GET", _) where path.hasSuffix("/pages/projects"): response = [["name": "notes"]]
       case ("GET", _) where path.hasSuffix("/registrar/registrations"):

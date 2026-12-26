@@ -1,6 +1,56 @@
 import XCTest
 
 final class AccountFlow: XCTestCase {
+  @MainActor func testRenameWorker() throws {
+    continueAfterFailure = false
+    let app = XCUIApplication()
+    app.launchArguments = ["-UITesting", "-EmptyWorkspace", "-SeedTestConnection", "-language", "zh-Hans"]
+    app.launch()
+    let services = app.buttons["服务"]
+    XCTAssertTrue(services.waitForExistence(timeout: 15))
+    services.tap()
+    let workers = app.buttons["Workers"].firstMatch
+    XCTAssertTrue(workers.waitForExistence(timeout: 5))
+    workers.tap()
+    let item = app.buttons["weather"].firstMatch
+    XCTAssertTrue(item.waitForExistence(timeout: 6))
+    item.tap()
+    let edit = app.buttons["editResource"].firstMatch
+    XCTAssertTrue(edit.waitForExistence(timeout: 5))
+    XCTAssertTrue(app.staticTexts["Worker 名称"].exists)
+    edit.tap()
+    let field = app.textFields["resource.name"]
+    XCTAssertTrue(field.waitForExistence(timeout: 5))
+    XCTAssertEqual(field.value as? String, "weather")
+    XCTAssertTrue(app.staticTexts["Worker 名称"].firstMatch.exists)
+    let save = app.buttons["saveResource"]
+    XCTAssertTrue(save.isEnabled)
+    save.tap()
+    XCTAssertTrue(app.alerts["未能保存"].waitForExistence(timeout: 4))
+    app.alerts.buttons["好"].tap()
+    field.tap()
+    field.typeText("-edge")
+    XCTAssertTrue(save.isEnabled)
+    save.tap()
+    let confirm = app.alerts.buttons["确认保存"]
+    XCTAssertTrue(confirm.waitForExistence(timeout: 4))
+    let screen = XCTAttachment(screenshot: app.screenshot())
+    screen.name = "Review worker rename"
+    screen.lifetime = .keepAlways
+    self.add(screen)
+    app.alerts.buttons["取消"].tap()
+    XCTAssertEqual(field.value as? String, "weather-edge")
+    save.tap()
+    confirm.tap()
+    let renamed = app.buttons["weather-edge"].firstMatch
+    XCTAssertTrue(renamed.waitForExistence(timeout: 7))
+    renamed.tap()
+    XCTAssertTrue(edit.waitForExistence(timeout: 5))
+    edit.tap()
+    XCTAssertTrue(field.waitForExistence(timeout: 4))
+    XCTAssertEqual(field.value as? String, "weather-edge")
+  }
+
   @MainActor func testEditForwardingRule() throws {
     continueAfterFailure = false
     let app = XCUIApplication()

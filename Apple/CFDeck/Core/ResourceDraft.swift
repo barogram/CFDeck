@@ -1,7 +1,7 @@
 import Foundation
 
 enum DraftInput: Equatable {
-  case text, secret, integer, toggle, jsonObject, jsonArray
+  case text, secret, integer, rating, toggle, jsonObject, jsonArray, tags
   case choice([String])
 }
 struct DraftField: Identifiable {
@@ -58,7 +58,7 @@ struct ResourceDraft {
       if !editing {
         f += [
           DraftField(key: "domain", zh: "自定义域名", en: "Custom domain", required: true),
-          DraftField(key: "zoneId", zh: "区域 ID", en: "Zone ID", required: true),
+          DraftField(key: "zoneId", zh: "域名 ID", en: "Zone ID", required: true),
         ]
       }
       f += [
@@ -74,16 +74,16 @@ struct ResourceDraft {
     case .workers:
       f = [
         DraftField(key: "name", zh: "Worker 名称", en: "Worker name", required: true),
-        DraftField(key: "logpush", zh: "Logpush", en: "Logpush", type: .toggle),
+        DraftField(key: "logpush", zh: "日志推送", en: "Logpush", type: .toggle),
         DraftField(
           key: "observability", zh: "可观测性 JSON", en: "Observability JSON", type: .jsonObject),
-        DraftField(key: "tags", zh: "标签 JSON", en: "Tags JSON", type: .jsonArray),
+        DraftField(key: "tags", zh: "标签（每行一个）", en: "Tags (one per line)", type: .tags),
       ]
     case .workerDomains:
       f = [
         DraftField(key: "hostname", zh: "主机名", en: "Hostname", required: true, immutable: editing),
         DraftField(key: "service", zh: "Worker 名称", en: "Worker name", required: true),
-        DraftField(key: "zone_id", zh: "区域 ID", en: "Zone ID", immutable: editing),
+        DraftField(key: "zone_id", zh: "域名 ID", en: "Zone ID", immutable: editing),
         DraftField(
           key: "enabled", zh: "启用主机路由", en: "Enable hostname routing", type: .toggle,
           initial: "true"),
@@ -101,9 +101,7 @@ struct ResourceDraft {
         DraftField(key: "text", zh: "新的密钥值", en: "New secret value", type: .secret, required: true),
       ]
     case .pages:
-      if !editing {
-        f.append(DraftField(key: "name", zh: "项目名称", en: "Project name", required: true))
-      }
+      f.append(DraftField(key: "name", zh: "Pages 项目名称", en: "Pages project name", required: true))
       f += [
         DraftField(
           key: "production_branch", zh: "生产分支", en: "Production branch", required: true,
@@ -114,6 +112,19 @@ struct ResourceDraft {
       ]
     case .pageDomains:
       f = [DraftField(key: "name", zh: "自定义域名", en: "Custom domain", required: true)]
+    case .logs:
+      f = [
+        DraftField(key: "feedback", zh: "反馈（−1 到 1）", en: "Feedback (−1 to 1)", type: .rating),
+        DraftField(key: "score", zh: "评分（0 到 100）", en: "Score (0 to 100)", type: .rating),
+      ]
+    case .gatewayDomains:
+      f = [
+        DraftField(key: "domain", zh: "网关域名", en: "Gateway domain", required: true),
+        DraftField(key: "zone_id", zh: "域名 ID", en: "Zone ID", required: true),
+        DraftField(
+          key: "minTLS", zh: "最低 TLS 版本", en: "Minimum TLS",
+          type: .choice(["1.0", "1.1", "1.2", "1.3"]), initial: "1.2"),
+      ]
     case .gateways:
       if !editing { f.append(DraftField(key: "id", zh: "网关标识", en: "Gateway ID", required: true)) }
       f += [
@@ -172,8 +183,11 @@ struct ResourceDraft {
           value = ""
         } else if key == "storageClass", let legacy = row?["storage_class"], legacy != .null {
           value = legacy.string
+        } else if field.type == .tags {
+          value = source.items.map(\.string).joined(separator: "\n")
         } else if source != .null {
-          value = source.string.isEmpty ? source.pretty : source.string
+          value =
+            field.type == .jsonObject || field.type == .jsonArray ? source.pretty : source.string
         } else if field.type == .toggle {
           value = field.initial.isEmpty ? "false" : field.initial
         } else {
@@ -219,7 +233,24 @@ struct ResourceDraft {
         if let value = original?.fields[field.key] { result[field.key] = value }
         continue
       }
+      if field.type == .tags {
+        if value.isEmpty && !editing { continue }
+        let tags = value.split(whereSeparator: \.isNewline).map { String($0).trimmed }.filter {
+          !$0.isEmpty
+        }
+        guard tags.count <= 8, Set(tags).count == tags.count,
+          tags.allSatisfy({ $0.count <= 1024 && !$0.contains(",") && !$0.contains("&") })
+        else {
+          throw invalid("最多 8 个标签，不可重复或包含逗号和 &", "Use up to 8 unique tags without commas or &.")
+        }
+        result[field.key] = .array(tags.map(JSON.string))
+        continue
+      }
       if value.isEmpty {
+        if field.type == .rating && edited.contains(field.key) {
+          result[field.key] = .null
+          continue
+        }
         if field.required { throw invalid("请填写\(field.zh)", "Enter \(field.en)") }
         if editing && edited.contains(field.key)
           && (field.type == .jsonObject || field.type == .jsonArray)
@@ -235,6 +266,12 @@ struct ResourceDraft {
           throw invalid("开关值无效", "Invalid toggle value")
         }
         parsed = .bool(value == "true")
+      case .rating:
+        guard value.range(of: #"^-?\d+(?:\.\d+)?$"#, options: .regularExpression) != nil,
+          let rating = Decimal(string: value, locale: Locale(identifier: "en_US_POSIX")),
+          (field.key == "feedback" ? (-1...1) : (0...100)).contains(rating)
+        else { throw invalid("请检查\(field.zh)", "Check \(field.en)") }
+        parsed = .number(rating)
       case .integer:
         guard let integer = Int(value), integer >= 0, integer <= Int(Int32.max) else {
           throw invalid("\(field.zh)需为有效非负整数", "\(field.en) must be a nonnegative integer")
@@ -269,7 +306,7 @@ struct ResourceDraft {
     for key in ["accountID", "zoneId", "zone_id"] where result[key] != nil {
       try checked(
         result[key]!.string.range(of: "^[0-9a-fA-F]{32}$", options: .regularExpression) != nil,
-        "账户或区域 ID 应为 32 位十六进制", "Account or zone ID must contain 32 hexadecimal digits")
+        "账户或域名 ID 应为 32 位十六进制", "Account or zone ID must contain 32 hexadecimal digits")
     }
     for key in ["domain", "hostname"] where result[key] != nil {
       try checked(Self.hostname(result[key]!.string), "请输入有效的完整域名", "Enter a valid full hostname")
@@ -291,8 +328,11 @@ struct ResourceDraft {
       }
       if kind == .workers {
         try checked(
-          name.range(of: "^[a-z0-9_][a-z0-9_-]*$", options: .regularExpression) != nil,
-          "Worker 名称格式无效", "Invalid Worker name")
+          name.count <= 255
+            && name.range(of: "^[a-z0-9_][a-z0-9_-]*$", options: .regularExpression) != nil,
+          "Worker 名称只能使用小写字母、数字、下划线和连字符，不能以连字符开头，最长 255 个字符",
+          "Use up to 255 lowercase letters, digits, underscores or hyphens. Do not start with a hyphen."
+        )
       }
       if kind == .aliases {
         try checked(
@@ -322,8 +362,9 @@ struct ResourceDraft {
       if let id = result["id"]?.string {
         try checked(
           !id.isEmpty && id.count <= 64
-            && id.range(of: "^[a-z0-9-]+$", options: .regularExpression) != nil,
-          "网关标识只能包含小写字母、数字和连字符", "Gateway ID requires lowercase letters, digits and hyphens")
+            && id.range(of: "^[a-z0-9_]+(?:-[a-z0-9_]+)*$", options: .regularExpression) != nil,
+          "网关标识可使用小写字母、数字、下划线与单个分隔连字符",
+          "Use lowercase letters, digits, underscores and single separating hyphens")
       }
     }
     if kind == .workerRoutes {
@@ -349,6 +390,9 @@ struct ResourceDraft {
               }, "服务商列表格式无效", "Invalid provider list")
         }
       }
+    }
+    if let original, !put {
+      result = result.filter { original[$0.key] != $0.value }
     }
     try checked(!result.isEmpty, "没有需要保存的修改", "No changes to save")
     return .object(result)

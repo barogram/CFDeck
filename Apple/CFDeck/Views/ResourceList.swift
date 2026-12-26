@@ -48,7 +48,8 @@ struct ResourceList: View {
     case .buckets: return l.t("创建存储桶…", "Create bucket…")
     case .workers: return l.t("创建 Worker…", "Create Worker…")
     case .pages: return l.t("创建项目…", "Create project…")
-    case .bucketDomains, .workerDomains, .pageDomains: return l.t("绑定域名…", "Connect domain…")
+    case .bucketDomains, .workerDomains, .pageDomains, .gatewayDomains:
+      return l.t("绑定域名…", "Connect domain…")
     case .workerRoutes, .routes: return l.t("添加路由…", "Add route…")
     case .gateways: return l.t("创建网关…", "Create gateway…")
     case .routeVersions: return l.t("创建版本…", "Create version…")
@@ -76,6 +77,11 @@ struct ResourceList: View {
           controls: PagesControls(
             api: endpoint.api, project: (endpoint.path as NSString).deletingLastPathComponent))
       }
+    } else if kind == .versions {
+      let store = WorkerVersions(endpoint: endpoint)
+      NavigationLink(l.t("新版本与变量", "Versions & variables")) {
+        WorkerVersionTools(store: store) { Task { await load() } }
+      }
     } else if kind == .scripts {
       NavigationLink(l.t("管理 Workers", "Manage Workers")) {
         ResourceList(account: account, endpoint: Endpoint(.workers, api: endpoint.api))
@@ -93,7 +99,7 @@ struct ResourceList: View {
       if mail == nil && (kind.canDelete || kind.create != nil || kind.update != nil) {
         ReadOnlyNotice(api: endpoint.api)
       }
-      if !rows.isEmpty && query.isEmpty { relatedAction }
+      if (!rows.isEmpty || (kind == .versions && !error.isEmpty)) && query.isEmpty { relatedAction }
       ForEach(identified) { entry in
         let item = entry.value
         NavigationLink {
@@ -101,6 +107,7 @@ struct ResourceList: View {
             EmailRouting(api: mail, accountID: account.accountID, zone: item.zone)
           } else {
             ResourceDetail(account: account, endpoint: endpoint, row: item) {
+              if [.workers, .pages, .scripts].contains(kind) { query = "" }
               Task { await load() }
             }
           }
@@ -190,6 +197,8 @@ struct ResourceDetail: View {
   @Environment(\.locale) private var l
   @Environment(\.dismiss) private var dismiss
   @State private var edit = false
+  @State private var saved = false
+  @State private var scriptWorker: JSON?
   @State private var busy = false
   @State private var confirmation = ""
   @State private var error = ""
@@ -237,7 +246,7 @@ struct ResourceDetail: View {
         actions
       }
       facts
-      if kind.canDelete && !id.isEmpty && error.isEmpty {
+      if (kind.canDelete || kind == .versions) && !id.isEmpty && error.isEmpty {
         Section {
           WriteButton(api: api, title: l.t("删除…", "Delete…"), icon: "trash") {
             confirmation = ""
@@ -249,17 +258,26 @@ struct ResourceDetail: View {
     .disabled(busy)
     .navigationTitle(title).navigationBarTitleDisplayMode(.inline)
     .toolbar {
-      if kind.update != nil && !id.isEmpty && error.isEmpty {
+      if (kind.update != nil || scriptWorker != nil) && !id.isEmpty && error.isEmpty {
         WriteButton(api: api, title: l.t("编辑…", "Edit…"), icon: "pencil", resume: true) {
           edit = true
-        }.disabled(busy)
+        }.disabled(busy).accessibilityIdentifier("editResource")
       }
     }
-    .sheet(isPresented: $edit) {
-      ResourceEditor(endpoint: endpoint, row: item) {
-        changed()
-        dismiss()
+    .sheet(
+      isPresented: $edit,
+      onDismiss: {
+        if saved {
+          saved = false
+          changed()
+          dismiss()
+        }
       }
+    ) {
+      ResourceEditor(
+        endpoint: kind == .scripts ? Endpoint(.workers, api: api) : endpoint,
+        row: scriptWorker ?? item
+      ) { saved = true }
     }
     .alert(
       pending?.title(l) ?? "",
@@ -317,6 +335,7 @@ struct ResourceDetail: View {
           BucketPolicy(api: api, bucket: id, accountID: account.accountID)
         }.accessibilityIdentifier("bucketRules")
       }
+      ManagedBucketDomain(api: api, bucket: id)
       UsageCard(api: api, metric: .bucket(id))
     case .scripts, .workers:
       let script =
@@ -324,8 +343,14 @@ struct ResourceDetail: View {
         + (kind == .workers ? item["name"].string.segment : id.segment)
       Section {
         link(.versions, script)
+        NavigationLink(l.t("新版本与变量", "Versions & variables")) {
+          WorkerVersionTools(
+            store: WorkerVersions(api: api, name: kind == .workers ? item["name"].string : id),
+            changed: changed)
+        }
         link(.deployments, script)
         link(.secrets, script)
+        link(.workerDomains, kind == .workers ? item["name"].string : id)
       }
       if kind == .scripts || !item["name"].string.isEmpty {
         WorkerManagement(api: api, script: script)
@@ -341,6 +366,7 @@ struct ResourceDetail: View {
     case .gateways:
       Section {
         link(.logs)
+        link(.gatewayDomains)
         link(.routes)
         link(.aliases)
       }
@@ -394,17 +420,20 @@ struct ResourceDetail: View {
     if kind == .logs {
       return [
         "id", "created_at", "provider", "model", "status_code", "cached", "duration", "tokens_in",
-        "tokens_out", "cost", "success",
+        "tokens_out", "cost", "success", "feedback", "score",
       ]
     }
     return [
-      "name", "id", "version_id", "deployment_id", "status", "type", "zone_id", "name_servers",
+      "name", "id", "version_id", "deployment_id", "domain_name", "status", "type", "zone_id",
+      "name_servers",
       "original_name_servers", "paused", "auto_renew", "registry_expires_at", "expires_at",
       "domain", "hostname", "enabled", "minTLS", "location", "storage_class", "service",
       "environment", "pattern", "script", "production_branch", "subdomain", "domains", "url",
       "latest_stage", "strategy", "versions", "number", "cache_ttl", "cache_invalidate_on_update",
       "collect_logs", "authentication", "rate_limiting_interval", "rate_limiting_limit", "models",
-      "elements", "created_on", "created_at", "modified_on", "updated_at", "deployed_on",
+      "elements", "logpush", "tags", "observability", "previews_enabled", "byok_only", "zdr",
+      "compatibility_date", "main_module", "cname_target", "created_on", "created_at",
+      "modified_on", "updated_at", "updated_on", "modified_at", "deployed_on",
     ]
   }
   private var facts: some View {
@@ -412,12 +441,40 @@ struct ResourceDetail: View {
       ForEach(keys.filter { item[$0] != .null }, id: \.self) { key in
         let v = item[key].redacted
         VStack(alignment: .leading, spacing: 4) {
-          Text(key.replacingOccurrences(of: "_", with: " ")).font(.caption).foregroundStyle(
-            .secondary)
-          Text(v.display).font(.callout.monospaced()).textSelection(.enabled)
+          let label = kind.fieldName(key)
+          Text(l.t(label.0, label.1)).font(.caption).foregroundStyle(.secondary)
+          Text(display(v, key: key)).font(.callout.monospaced()).textSelection(.enabled)
         }
       }
     }
+  }
+  private func display(_ value: JSON, key: String) -> String {
+    if case .bool(let flag) = value { return flag ? l.t("是", "Yes") : l.t("否", "No") }
+    if case .array(let items) = value, items.allSatisfy({ !$0.string.isEmpty }) {
+      return items.isEmpty ? l.t("无", "None") : items.map(\.string).joined(separator: ", ")
+    }
+    if key == "subdomain", case .bool(let enabled) = value["enabled"] {
+      let address = value.first("url", "name")
+      return enabled ? (address.isEmpty ? l.t("已启用", "Enabled") : address) : l.t("已关闭", "Disabled")
+    }
+    if key == "observability", case .bool(let enabled) = value["enabled"] {
+      return enabled ? l.t("已启用", "Enabled") : l.t("已关闭", "Disabled")
+    }
+    if key == "latest_stage", !value["status"].string.isEmpty {
+      return value["name"].string + " · " + display(value["status"], key: "status")
+    }
+    if ["environment", "status"].contains(key) {
+      switch value.string {
+      case "production": return l.t("生产", "Production")
+      case "preview": return l.t("预览", "Preview")
+      case "active": return l.t("已生效", "Active")
+      case "pending": return l.t("待处理", "Pending")
+      case "success": return l.t("成功", "Success")
+      case "failure": return l.t("失败", "Failed")
+      default: break
+      }
+    }
+    return value.display
   }
   private func revision() async throws -> JSON {
     if kind == .pageBuilds {
@@ -435,10 +492,23 @@ struct ResourceDetail: View {
     error = ""
     snapshot = nil
     do {
-      if ![.logs, .deployments, .routeDeployments, .scripts, .secrets].contains(kind) {
+      if kind == .scripts {
+        scriptWorker = nil
+        let worker = try await api.json("GET", api.root + "/workers/workers/" + id.segment)
+        guard worker["name"].string == id, !worker["id"].string.isEmpty else {
+          throw DeckError.conflict
+        }
+        scriptWorker = worker
+      } else if ![.deployments, .routeDeployments, .secrets].contains(kind) {
         let result = try await api.json("GET", endpoint.itemPath(row))
         guard kind.identifier(result) == kind.identifier(row) else { throw DeckError.conflict }
-        live = result
+        if kind == .logs {
+          var summary: JSON = [:]
+          for key in keys where result[key] != .null { summary[key] = result[key] }
+          live = summary
+        } else {
+          live = result
+        }
       }
       if [.versions, .routeVersions, .pageBuilds].contains(kind) {
         let prior = try await revision()
@@ -455,7 +525,11 @@ struct ResourceDetail: View {
       if operation != .remove { try await endpoint.verifyRevision(item) }
       switch operation {
       case .remove:
-        try await endpoint.remove(item, confirmation: confirmation)
+        if kind == .versions {
+          try await WorkerVersions(endpoint: endpoint).delete(id: id, confirmation: confirmation)
+        } else {
+          try await endpoint.remove(item, confirmation: confirmation)
+        }
       case .check:
         _ = try await api.request("PATCH", target)
       case .retry:
