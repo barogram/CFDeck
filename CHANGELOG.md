@@ -1,5 +1,23 @@
 # Changelog
 
+## v0.1.0
+
+- 修复 Worker 改名后找不到保存入口的问题。编辑页直接点「保存」，弹窗核对本次变更。只改名称时保留日志、可观测性和标签。
+- Workers 支持上传单个 JavaScript 模块、管理文本变量和删除未使用的历史版本。创建新版本不会自动切换流量。Pages 支持分别配置生产和预览环境的 12 类资源绑定。
+- DNS 支持 21 种记录类型。修复 LOC 小数精度、私网路由编辑冲突和 Access 应用改名后显示旧名称的问题。
+- 新增私有主机名路由、Access 服务令牌、源站证书吊销、R2 开发域名公开开关、AI 网关自定义域名与日志评分。改进批量重定向表单、R2 复制核验及独立集成的保存提示。
+
+- Rename a Worker directly with Save. Review the edited fields before confirming. Renaming preserves logging, observability and tags.
+- Create undeployed Worker versions from a single JavaScript module or a text variable change. Delete unused versions. Manage 12 kinds of Pages bindings separately for production and preview.
+- Edit 21 DNS record types. Fixed LOC decimal precision, false conflicts on private routes and stale Access app names.
+- Added private hostname routes, Access service tokens, Origin CA revocation, R2 development domain controls, AI Gateway custom domains and log ratings. Improved redirect forms and verification for R2 copies and optional integrations.
+
+[权限指南 / Permissions](https://github.com/barogram/CFDeck/blob/main/docs/token-permissions.md) · [安装说明 / Installation](https://github.com/barogram/CFDeck/blob/main/docs/getting-started.md)
+
+- **Mac** · Apple 芯片，macOS 26+。下载 DMG，将 CFDeck 拖入「应用程序」。Mac 版采用临时签名，未经 Apple 公证。Open the DMG on Apple silicon and drag CFDeck into Applications. The Mac app is ad hoc signed and has not been notarized.
+- **iPhone / iPad** · iOS / iPadOS 26+。IPA 未签名，安装前需自行签名。Sign the unsigned IPA before installing on a device.
+- **SHA256** · Mac 使用 `.dmg.sha256`，iPhone 和 iPad 使用 `SHA256SUMS`。
+
 ## v0.0.10
 
 - 修复邮件路由将普通转发规则误判为复杂规则、无法保存的问题。规则名称可以留空。

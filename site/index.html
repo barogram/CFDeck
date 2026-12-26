@@ -48,7 +48,7 @@
     <section class="masthead">
       <div class="sky" aria-hidden="true"></div>
       <div class="intro wrap">
-        <a class="news" data-link="release" href="https://github.com/barogram/CFDeck/releases/latest"><b data-version>v0.0.10</b><span data-i18n="news">修复邮件转发规则无法保存的问题</span><svg class="ic"><use href="#arrow"/></svg></a>
+        <a class="news" data-link="release" href="https://github.com/barogram/CFDeck/releases/latest"><b data-version>v0.1.0</b><span data-i18n="news">Worker 改名与版本管理、Pages 资源绑定</span><svg class="ic"><use href="#arrow"/></svg></a>
         <h1><span data-i18n="hero">一个窗口管理</span> <em>Cloudflare</em></h1>
         <p data-i18n="lead">在 Mac、iPhone 和 iPad 上查流量、改 DNS、管理部署。免费开源。</p>
         <div class="cta">
@@ -104,7 +104,7 @@
           </div>
           <div class="story-text">
             <h3 data-i18n="deployTitle">先给新版 Worker 5% 的流量</h3>
-            <p data-i18n="deployCopy">给两个版本分配流量，出问题就切回旧版。Pages 构建失败时，可以查日志、重试，或回滚生产部署。</p>
+            <p data-i18n="deployCopy">先保存新版本，再决定分多少流量。Pages 的生产和预览环境可以分别绑定 D1、KV 和 R2。</p>
           </div>
         </article>
         <article class="story files">
@@ -119,7 +119,7 @@
         </article>
       </div>
       <div class="more">
-        <article><h3>Tunnel &amp; Access</h3><p data-i18n="network">查看隧道状态，管理公开主机名、私网路由和访问策略。</p></article>
+        <article><h3>Tunnel &amp; Access</h3><p data-i18n="network">检查隧道状态，配置私有主机名路由，轮换 Access 服务令牌。</p></article>
         <article><h3>Email Routing</h3><p data-i18n="mail">为新注册的服务生成邮箱别名，单独管理转发规则。</p></article>
         <article><h3>Workers AI</h3><p data-i18n="ai">看今日用量，试一次向量化，或把一段录音转成文字。</p></article>
       </div>
@@ -135,6 +135,7 @@
         <p data-i18n="localCopy">CFDeck 直接请求 Cloudflare，默认只读。点「＋」即可核对当前 Token，按需开启本机写入。应用不收集使用数据，也没有常驻后台进程。</p>
         <p data-i18n="sync">配置默认加密保存在本机。想在设备间同步，可以手动选择 iCloud Drive 或 WebDAV。自动检查更新默认关闭。</p>
         <div class="inline-links">
+          <a href="https://github.com/barogram/CFDeck/blob/main/docs/capabilities.md"><span data-i18n="capabilities">功能清单</span> ↗</a>
           <a href="https://github.com/barogram/CFDeck/blob/main/SECURITY.md"><span data-i18n="security">安全说明</span> ↗</a>
           <a href="https://github.com/barogram/CFDeck/blob/main/docs/token-permissions.md"><span data-i18n="permissions">Token 权限指南</span> ↗</a>
         </div>
@@ -144,26 +145,26 @@
     <section class="block download" id="download">
       <div class="wrap">
         <h2 data-i18n="get">下载 CFDeck</h2>
-        <p><span data-version>v0.0.10</span> · <a data-link="release" href="https://github.com/barogram/CFDeck/releases/latest" data-i18n="notes">更新记录</a> · MIT</p>
+        <p><span data-version>v0.1.0</span> · <a data-link="release" href="https://github.com/barogram/CFDeck/releases/latest" data-i18n="notes">更新记录</a> · MIT</p>
         <div class="platforms">
           <article>
             <svg class="device-icon ic" viewBox="0 0 40 40"><rect x="3" y="6" width="34" height="23" rx="3"/><path d="M20 29v5m-7 0h14"/></svg>
             <h3>Mac</h3>
             <p>macOS 26+ · Apple silicon</p>
-            <a class="button primary" data-link="mac" href="https://github.com/barogram/CFDeck/releases/download/v0.0.10/CFDeck-0.0.10-macOS-arm64.dmg"><svg class="ic"><use href="#down"/></svg><span data-i18n="dmg">下载 DMG</span></a>
+            <a class="button primary" data-link="mac" href="https://github.com/barogram/CFDeck/releases/download/v0.1.0/CFDeck-0.1.0-macOS-arm64.dmg"><svg class="ic"><use href="#down"/></svg><span data-i18n="dmg">下载 DMG</span></a>
             <p data-i18n="macInstall">打开 DMG，拖入「应用程序」。采用临时签名，未经 Apple 公证。</p>
-            <a data-link="macHash" href="https://github.com/barogram/CFDeck/releases/download/v0.0.10/CFDeck-0.0.10-macOS-arm64.dmg.sha256">SHA-256 ↗</a>
+            <a data-link="macHash" href="https://github.com/barogram/CFDeck/releases/download/v0.1.0/CFDeck-0.1.0-macOS-arm64.dmg.sha256">SHA-256 ↗</a>
           </article>
           <article>
             <svg class="device-icon ic" viewBox="0 0 40 40"><rect x="12" y="3" width="17" height="34" rx="4"/><path d="M18 7h5m-5 26h5"/></svg>
             <h3>iPhone &amp; iPad</h3>
             <p>iOS 26+ · iPadOS 26+</p>
-            <a class="button primary" data-link="ipa" href="https://github.com/barogram/CFDeck/releases/download/v0.0.10/CFDeck-0.0.10-unsigned.ipa"><svg class="ic"><use href="#down"/></svg><span data-i18n="ipa">下载 IPA</span></a>
+            <a class="button primary" data-link="ipa" href="https://github.com/barogram/CFDeck/releases/download/v0.1.0/CFDeck-0.1.0-unsigned.ipa"><svg class="ic"><use href="#down"/></svg><span data-i18n="ipa">下载 IPA</span></a>
             <p data-i18n="phoneInstall">IPA 未签名。请用自己的开发者证书签名后再安装。</p>
-            <a data-link="ipaHash" href="https://github.com/barogram/CFDeck/releases/download/v0.0.10/SHA256SUMS">SHA-256 ↗</a>
+            <a data-link="ipaHash" href="https://github.com/barogram/CFDeck/releases/download/v0.1.0/SHA256SUMS">SHA-256 ↗</a>
           </article>
         </div>
-        <a href="https://github.com/barogram/CFDeck/blob/main/docs/getting-started.md"><span data-i18n="guide">安装与配置指南</span> ↗</a>
+        <a data-guide href="https://github.com/barogram/CFDeck/blob/main/docs/getting-started.md"><span data-i18n="guide">安装与配置指南</span> ↗</a>
       </div>
     </section>
   </main>
