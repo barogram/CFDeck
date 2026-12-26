@@ -1,5 +1,21 @@
 # Changelog
 
+## v0.1.1
+
+- 「域名与站点」合并站点和注册清单，显示 DNS 记录数、注册商、到期日和转入状态。「查找域名」支持关键词建议、实时核验和报价，购买在 Cloudflare 完成。
+- 邮件路由按域名汇总启用状态、转发规则数和 Catch-all。DNS 的域名、类型和代理筛选点开即可选。
+- 在列表中查看部署进度、隧道健康、令牌状态和 R2 文件大小。宽屏上点行尾按钮，手机上向右滑动或长按，直接打开 Worker 版本、Pages 部署、R2 文件或 AI 网关日志。
+
+- Domains & sites brings zones and registrations together with record counts, expiry dates and transfer status. Search for names, check availability and compare registration and renewal prices. Purchases stay on Cloudflare.
+- Compare Email Routing status, rule counts and catch-all settings across domains. DNS filters now open directly to their options.
+- Review deployments, tunnel health, token status and file sizes in the list. Use row buttons on wide screens or swipe right or long-press on iPhone to open Worker versions, Pages deployments, R2 files or AI Gateway logs.
+
+[权限指南 / Permissions](https://github.com/barogram/CFDeck/blob/main/docs/token-permissions.md) · [安装说明 / Installation](https://github.com/barogram/CFDeck/blob/main/docs/getting-started.md)
+
+- **Mac** · Apple 芯片，macOS 26+。下载 DMG，将 CFDeck 拖入「应用程序」。Mac 版采用临时签名，未经 Apple 公证。Open the DMG on Apple silicon and drag CFDeck into Applications. The Mac app is ad hoc signed and has not been notarized.
+- **iPhone / iPad** · iOS / iPadOS 26+。IPA 未签名，安装前需自行签名。Sign the unsigned IPA before installing on a device.
+- **SHA256** · Mac 使用 `.dmg.sha256`，iPhone 和 iPad 使用 `SHA256SUMS`。
+
 ## v0.1.0
 
 - 修复 Worker 改名后找不到保存入口的问题。编辑页直接点「保存」，弹窗核对本次变更。只改名称时保留日志、可观测性和标签。

@@ -1,14 +1,14 @@
 'use strict';
 
 const CFDECK_SITE = Object.freeze({
-  version: '0.1.0',
+  version: '0.1.1',
   repository: 'https://github.com/barogram/CFDeck',
   defaultLanguage: 'zh-CN',
 });
 
 const english = {
   skip: 'Skip to content', try: 'Try online', features: 'Features', privacy: 'Privacy', download: 'Download',
-  news: 'Rename Workers, manage versions and edit Pages bindings', hero: 'One window for',
+  news: 'Domain lookup, routing summaries and row shortcuts', hero: 'One window for',
   lead: 'Check traffic, edit DNS and manage deployments on Mac, iPhone and iPad. Free and open source.',
   get: 'Get CFDeck', zoomMac: 'Enlarge the Mac screenshot', zoomPhone: 'Enlarge the iPhone screenshot',
   mac: 'Overview on Mac', phone: 'Overview on iPhone', close: 'Close',
@@ -23,7 +23,7 @@ const english = {
   filesTitle: 'Paste screenshots into R2',
   filesCopy: 'Set up S3 credentials and a public URL. Paste or drop an image, then copy the Markdown link straight into your post.',
   network: 'Check tunnel health, route private hostnames and rotate Access service tokens.',
-  mail: 'Generate an alias for a new signup and manage its forwarding rule.',
+  mail: 'Compare routing status and rule counts across domains. Create an alias or change its destination.',
   ai: 'Check daily usage, generate embeddings or transcribe an audio file.',
   localTitle: 'Your accounts stay on your device',
   localCopy: 'CFDeck talks directly to Cloudflare. Access starts read-only. Select + to review the active token and allow changes locally. No telemetry or resident background process.',
