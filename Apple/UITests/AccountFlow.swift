@@ -1,6 +1,42 @@
 import XCTest
 
 final class AccountFlow: XCTestCase {
+  #if targetEnvironment(macCatalyst) || os(macOS)
+  @MainActor func testMacAccountClicks() throws {
+    continueAfterFailure = false
+    let app = XCUIApplication()
+    app.launchArguments = ["-UITesting", "-EmptyWorkspace", "-SeedTestConnection",
+      "-language", "zh-Hans", "-showCloudTokens", "YES"]
+    app.launch()
+    let tokens = app.buttons["API 令牌管理"].firstMatch
+    XCTAssertTrue(tokens.waitForExistence(timeout: 12))
+    tokens.click()
+    let configure = app.buttons["configureTokenAccount"]
+    XCTAssertTrue(configure.waitForExistence(timeout: 5))
+    configure.click()
+    let field = app.textFields["accountName"]
+    XCTAssertTrue(field.waitForExistence(timeout: 5))
+    let original = try XCTUnwrap(field.value as? String)
+    for action in ["cancelAccount", "saveAccount"] {
+      field.click()
+      field.typeText("draft")
+      let changed = try XCTUnwrap(field.value as? String)
+      XCTAssertNotEqual(original, changed)
+      field.scroll(byDeltaX: 0, deltaY: -500)
+      let button = app.buttons[action]
+      XCTAssertTrue(button.isHittable)
+      button.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).click()
+      XCTAssertTrue(button.waitForNonExistence(timeout: 4))
+      if !configure.waitForExistence(timeout: 2) { tokens.click() }
+      configure.click()
+      XCTAssertTrue(field.waitForExistence(timeout: 5))
+      XCTAssertEqual(field.value as? String, action == "cancelAccount" ? original : changed)
+    }
+    app.typeKey(.escape, modifierFlags: [])
+    XCTAssertTrue(field.waitForNonExistence(timeout: 4))
+  }
+  #endif
+
   @MainActor func testServiceSearch() throws {
     continueAfterFailure = false
     let app = XCUIApplication()

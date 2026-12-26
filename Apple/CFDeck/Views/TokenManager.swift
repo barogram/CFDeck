@@ -3,6 +3,7 @@ import SwiftUI
 struct TokenManager: View {
   let account: Account
   @Environment(\.locale) private var l
+  @State private var configuring = false
   @State private var owner = TokenOwner.account
 
   var body: some View {
@@ -14,12 +15,17 @@ struct TokenManager: View {
       if let api = account.api(owner.product), let key = account.token(for: owner.product) {
         TokenInventory(
           account: account, service: TokenService(api: api, owner: owner),
-          credential: key.label.isEmpty ? l.t("默认 Token", "Default token") : key.label
+          credential: key.label.isEmpty ? l.t("默认 Token", "Default token") : key.label,
+          configuring: $configuring
         )
         .id(owner)
       } else {
         ConfigureAccount(account: account, feature: owner.product.rawValue)
       }
+    }
+    // Catalyst 下与新建令牌共用列表的弹窗宿主会导致账户操作无法关闭弹窗。
+    .sheet(isPresented: $configuring) {
+      AccountEditor(account: account) { configuring = false }
     }
     .navigationSubtitle(l.t("权限与有效期", "Permissions and expiry"))
     .navigationTitle(l.t("API 令牌管理", "API token management")).navigationBarTitleDisplayMode(.inline)
@@ -30,6 +36,7 @@ private struct TokenInventory: View {
   let account: Account
   let service: TokenService
   let credential: String
+  @Binding var configuring: Bool
   @Environment(\.locale) private var l
   @State private var search = ""
   @State private var rows: [JSON] = []
@@ -39,7 +46,6 @@ private struct TokenInventory: View {
   @State private var error = ""
   @State private var needsPermission = false
   @State private var creating = false
-  @State private var configuring = false
   @State private var status = ""
 
   private var filtered: [JSON] {
@@ -151,7 +157,6 @@ private struct TokenInventory: View {
       }
       .accessibilityIdentifier("createCloudToken").disabled(loading || needsPermission)
     }
-    .sheet(isPresented: $configuring) { AccountEditor(account: account) { configuring = false } }
     .sheet(isPresented: $creating) {
       CloudTokenEditor(account: account, service: service, original: nil) { Task { await load() } }
     }

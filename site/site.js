@@ -1,14 +1,14 @@
 'use strict';
 
 const CFDECK_SITE = Object.freeze({
-  version: '0.1.3',
+  version: '0.1.4',
   repository: 'https://github.com/barogram/CFDeck',
   defaultLanguage: 'zh-CN',
 });
 
 const english = {
   skip: 'Skip to content', try: 'Try online', features: 'Features', privacy: 'Privacy', download: 'Download',
-  news: 'Row actions, network counts and account editor fixes', hero: 'One window for',
+  news: 'Fixed account settings buttons on Mac', hero: 'One window for',
   lead: 'Check traffic, edit DNS and manage deployments on Mac, iPhone and iPad. Free and open source.',
   get: 'Get CFDeck', zoomMac: 'Enlarge the Mac screenshot', zoomPhone: 'Enlarge the iPhone screenshot',
   mac: 'Overview on Mac', phone: 'Overview on iPhone', close: 'Close',

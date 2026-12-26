@@ -1,5 +1,16 @@
 # Changelog
 
+## v0.1.4
+
+- 修复 Mac 版从「API 令牌管理」打开账户设置后，鼠标点击「取消」或「保存」无响应的问题。滚动表单后也可以直接取消或保存。
+- Fixed unresponsive Cancel and Save buttons on Mac when opening account settings from API token management, including after scrolling the form.
+
+[权限指南 / Permissions](https://github.com/barogram/CFDeck/blob/main/docs/token-permissions.md) · [安装说明 / Installation](https://github.com/barogram/CFDeck/blob/main/docs/getting-started.md)
+
+- **Mac** · Apple 芯片，macOS 26+。下载 DMG，将 CFDeck 拖入「应用程序」。Mac 版采用临时签名，未经 Apple 公证。Open the DMG on Apple silicon and drag CFDeck into Applications. The Mac app is ad hoc signed and has not been notarized.
+- **iPhone / iPad** · iOS / iPadOS 26+。IPA 未签名，安装前需自行签名。Sign the unsigned IPA before installing on a device.
+- **SHA256** · Mac 使用 `.dmg.sha256`，iPhone 和 iPad 使用 `SHA256SUMS`。
+
 ## v0.1.3
 
 - 修复账户设置中「取消」无法关闭弹窗的问题。保存失败时直接显示原因。
